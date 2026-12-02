@@ -8,11 +8,13 @@ import { latestSessionFor, progressOfSession, tagDistribution, totalSetsOfDay } 
 
 export function TodayPage({
   onStart,
+  onPickDay,
   onImport,
   onSettings,
   onOpenWeek,
 }: {
   onStart: (day: DayPlan) => void
+  onPickDay: () => void
   onImport: () => void
   onSettings: () => void
   onOpenWeek: () => void
@@ -71,6 +73,10 @@ export function TodayPage({
             </div>
             <div className="today-sets">恢复也是训练的一部分</div>
           </div>
+          <button className="link-btn" onClick={onPickDay}>
+            今天不练这个？换一天练 ›
+          </button>
+
           <div className="today-footer">
             <button className="btn ghost" onClick={onOpenWeek}>
               去周计划看看

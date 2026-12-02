@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react'
 import { useApp } from './data/store'
 import type { DayPlan, Session, Weekday } from './domain/types'
+import { WEEKDAY_LABEL } from './domain/types'
 import { createSession } from './domain/session'
-import { weekKeyOf } from './domain/week'
+import { weekKeyOf, trainingWeekdayOf } from './domain/week'
 import { TodayPage } from './ui/pages/TodayPage'
 import { WeekPage } from './ui/pages/WeekPage'
 import { SettingsPage } from './ui/pages/SettingsPage'
@@ -12,7 +13,7 @@ import { ImportPage } from './ui/pages/ImportPage'
 import { PlansPage } from './ui/pages/PlansPage'
 import { HistoryPage } from './ui/pages/HistoryPage'
 import { TrainPage } from './ui/pages/TrainPage'
-import { Toast } from './ui/components'
+import { Toast, Modal } from './ui/components'
 import { setRootBackHandler, initHardwareBack } from './platform/backButton'
 
 type Tab = 'today' | 'week' | 'history' | 'settings'
@@ -34,6 +35,7 @@ const TABS: Array<{ key: Tab; label: string; icon: string }> = [
 export default function App() {
   const { data, ready, toast, saveSession, activeSessionFor, showToast, bgUrl } = useApp()
   const [stack, setStack] = useState<Route[]>([{ name: 'today' }])
+  const [pickerOpen, setPickerOpen] = useState(false)
   const route = stack[stack.length - 1]
 
   const push = (r: Route) => setStack((s) => [...s, r])
@@ -45,11 +47,22 @@ export default function App() {
     const wk = weekKeyOf(new Date(), data.settings.weekResetHour)
     const existing = activeSessionFor(day.id, wk)
     if (existing) {
+      setPickerOpen(false)
       push({ name: 'train', session: existing })
+      return
+    }
+    // 本周已经有别的天的训练没结束：不让开新的，避免两条并行的 active 会话
+    const other = data.sessions.find(
+      (s) => s.weekKey === wk && s.status === 'active' && s.dayPlanId !== day.id,
+    )
+    if (other) {
+      setPickerOpen(false)
+      showToast(`${WEEKDAY_LABEL[other.snapshot.weekday]}的训练还没结束，先退出它再换`)
       return
     }
     const session = createSession(data.plan, day, data.settings, wk)
     await saveSession(session)
+    setPickerOpen(false)
     push({ name: 'train', session })
   }
 
@@ -93,6 +106,7 @@ export default function App() {
       {route.name === 'today' && (
         <TodayPage
           onStart={(day) => void startTraining(day)}
+          onPickDay={() => setPickerOpen(true)}
           onImport={() => push({ name: 'import' })}
           onSettings={() => switchTab('settings')}
           onOpenWeek={() => switchTab('week')}
@@ -158,6 +172,30 @@ export default function App() {
           ))}
         </nav>
       )}
+
+      <Modal open={pickerOpen} title="选择今天练哪一天" onClose={() => setPickerOpen(false)}>
+        <div className="day-pick-list">
+          {data.plan.days.map((d) => {
+            const today = d.weekday === trainingWeekdayOf(new Date(), data.settings.weekResetHour)
+            const rest = d.exercises.length === 0
+            return (
+              <button
+                key={d.id}
+                className={`day-pick ${today ? 'current' : ''}`}
+                disabled={rest}
+                onClick={() => void startTraining(d)}
+              >
+                <span className="dp-day">{WEEKDAY_LABEL[d.weekday]}</span>
+                <span className="dp-title">{rest ? '休息日' : d.title}</span>
+                <span className="dp-count">{rest ? '—' : `${d.exercises.length} 个动作`}</span>
+              </button>
+            )
+          })}
+        </div>
+        <div className="hint" style={{ marginTop: 10 }}>
+          训练记录会算在所选那天的名下，不影响其他天的进度
+        </div>
+      </Modal>
 
       <Toast message={toast} />
     </div>
