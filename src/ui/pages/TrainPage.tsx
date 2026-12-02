@@ -471,13 +471,27 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
 
   if ((state.phase === 'REST' || state.phase === 'TRANSITION_REST') && ex) {
     const isTransition = state.phase === 'TRANSITION_REST'
+    // 训练段最后一组做完、接下来是拉伸：给一个明确的「可以先去休息」提示
+    const prevTag = state.exercises[state.exIndex - 1]?.tag
+    const toStretch = isTransition && ex.tag === '拉伸' && prevTag === '训练'
     return (
       <div className="train">
         {header}
-        <div className="rest-wrap">
-          <div className="label">{isTransition ? '动作间过渡' : '组间休息'}</div>
-          <Ring ratio={restRatio} size={232} stroke={12}>
-            <div className="rest-clock">{formatClock(restRemaining)}</div>
+        <div className={`rest-wrap ${toStretch ? 'to-stretch' : ''}`}>
+          {toStretch ? (
+            <div className="stretch-notice">
+              <div className="sn-title">训练部分完成 💪</div>
+              <div className="sn-body">
+                接下来是<strong>拉伸</strong>。可以先退出训练歇一会儿，回来再做——进度会保留。
+              </div>
+            </div>
+          ) : (
+            <div className="label">{isTransition ? '动作间过渡' : '组间休息'}</div>
+          )}
+          <Ring ratio={restRatio} size={toStretch ? 172 : 232} stroke={12}>
+            <div className="rest-clock" style={toStretch ? { fontSize: 34 } : undefined}>
+              {formatClock(restRemaining)}
+            </div>
           </Ring>
           <div className="rest-next">
             {isTransition
@@ -489,9 +503,20 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
             <button onClick={() => setState((s) => adjustRest(s, 30, Date.now()))}>+30s</button>
           </div>
         </div>
-        <button className="btn primary" onClick={() => setState((s) => skipRest(s, Date.now()))}>
-          跳过休息
-        </button>
+        {toStretch ? (
+          <div className="btn-row">
+            <button className="btn ghost" onClick={requestExit}>
+              先退出，稍后拉伸
+            </button>
+            <button className="btn primary" onClick={() => setState((s) => skipRest(s, Date.now()))}>
+              继续拉伸
+            </button>
+          </div>
+        ) : (
+          <button className="btn primary" onClick={() => setState((s) => skipRest(s, Date.now()))}>
+            跳过休息
+          </button>
+        )}
         {overlays}
       </div>
     )
@@ -537,6 +562,8 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   const isActive = state.phase === 'SET_ACTIVE'
   const unit = ex.metric === 'duration' ? '秒' : ex.unitLabel || '次'
   const extraForSet = ex.setExtra[state.setIndex] || 0
+  // 第一个拉伸动作（前面一个动作是训练）
+  const isFirstStretch = ex.tag === '拉伸' && state.exercises[state.exIndex - 1]?.tag === '训练'
 
   const cuesBlock = ex.cues ? (
     <>
@@ -584,6 +611,11 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     <div className="train">
       {header}
       <div className="train-body">
+        {isFirstStretch && (
+          <div className="stretch-banner">
+            训练已完成 · 接下来是拉伸，累了可以先退出休息，回来继续
+          </div>
+        )}
         {gifMode ? (
           <>
             <div className="gif-top">

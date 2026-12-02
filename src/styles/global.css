@@ -1978,3 +1978,43 @@ select:focus {
 .hi-percent.full {
   color: var(--green);
 }
+
+/* 训练 → 拉伸 的过渡提示 */
+.stretch-notice {
+  width: 100%;
+  border-radius: 16px;
+  padding: 13px 15px;
+  background: linear-gradient(180deg, rgba(74, 222, 128, 0.18), rgba(74, 222, 128, 0.06));
+  border: 1px solid rgba(74, 222, 128, 0.45);
+  box-shadow: 0 6px 24px rgba(74, 222, 128, 0.12);
+  text-align: left;
+}
+.stretch-notice .sn-title {
+  font-size: 18px;
+  font-weight: 800;
+  color: #7ef0a6;
+  margin-bottom: 5px;
+  letter-spacing: 0.01em;
+}
+.stretch-notice .sn-body {
+  font-size: 13px;
+  line-height: 1.6;
+  color: #cfe9d8;
+}
+.stretch-notice .sn-body strong {
+  color: #ffffff;
+}
+.rest-wrap.to-stretch {
+  gap: 12px;
+}
+
+.stretch-banner {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #bfe9cb;
+  background: rgba(74, 222, 128, 0.1);
+  border: 1px solid rgba(74, 222, 128, 0.3);
+}
