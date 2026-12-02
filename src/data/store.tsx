@@ -368,14 +368,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
    * 能强制样式变更 → 触发重绘。顺带覆盖 blob URL 失效的情况。
    */
   const reapplyAssets = useCallback(async () => {
-    // 只重建底图的 URL：它挂在伪元素上，GPU 上下文丢失后不会自己重绘。
-    // GIF 是真实 <img>，会自行重绘；这里不动它，避免出现「URL 被换掉但组件没跟上」。
-    // 注意：不 revoke 旧 URL —— objectURL 只是句柄，随文档销毁，提前回收反而可能踩到还在用的那个。
-    const bg = await loadAsset('bg')
+    // 回前台时把两个 blob URL 都换成新的：
+    // Android WebView 切后台/息屏后，渲染进程可能被回收，旧 blob URL 会变成「死链」，
+    // 但 React 里还存着那个字符串，于是 <img> 直接裂开。
+    // 关键：绝不 revoke 旧 URL —— objectURL 只是句柄，随文档销毁，
+    // 提前回收反而可能干掉还在用的那个（上一版 GIF 丢失就是这么来的）。
+    const [bg, gif] = await Promise.all([loadAsset('bg'), loadAsset('gif')])
     if (bg) {
       const url = URL.createObjectURL(bg)
       urlsRef.current.bg = url
       setBgUrl(url)
+    }
+    if (gif) {
+      const url = URL.createObjectURL(gif)
+      urlsRef.current.gif = url
+      setGifUrl(url)
     }
     applyTheme(dataRef.current.settings.personalization)
   }, [])
@@ -397,9 +404,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     document.addEventListener('visibilitychange', onVisible)
     window.addEventListener('pageshow', onVisible)
+
+    // 原生壳里再挂一层：切后台/回前台时 visibilitychange 不一定触发
+    let detach: (() => void) | null = null
+    void (async () => {
+      const cap = (window as any).Capacitor
+      if (!cap?.isNativePlatform?.()) return
+      try {
+        const { App } = await import('@capacitor/app')
+        const handle = await App.addListener('appStateChange', ({ isActive }) => {
+          if (isActive) void reapplyAssets()
+        })
+        detach = () => void handle.remove()
+      } catch {
+        /* 插件不可用则只靠 DOM 事件 */
+      }
+    })()
+
     return () => {
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener('pageshow', onVisible)
+      detach?.()
     }
   }, [reapplyAssets])
 
