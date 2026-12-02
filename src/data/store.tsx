@@ -8,6 +8,7 @@ import { uid } from '../import/raw'
 import { applyBackgroundImage, applyTheme } from '../theme/theme'
 import { buildBackup, backupFilename, parseBackup, mergeBackup } from './transfer'
 import { downloadBlob } from '../import/template'
+import { saveHint } from '../platform/saveFile'
 
 export const MAX_BG_BYTES = 8 * 1024 * 1024
 export const MAX_GIF_BYTES = 15 * 1024 * 1024
@@ -52,7 +53,7 @@ interface AppContextValue {
   clearAsset: (kind: AssetKind) => Promise<void>
   recoverAsset: (kind: AssetKind) => Promise<boolean>
   /** 导出全部结构化数据为 JSON 文件 */
-  exportData: () => void
+  exportData: () => Promise<void>
   /** 导入备份：merge 追加 / replace 覆盖 */
   importData: (text: string, mode: 'merge' | 'replace') => Promise<{ ok: boolean; message: string }>
 }
@@ -232,10 +233,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return true
   }, [])
 
-  const exportData = useCallback(() => {
+  const exportData = useCallback(async () => {
     const backup = buildBackup(dataRef.current)
-    downloadBlob(JSON.stringify(backup, null, 2), backupFilename(), 'application/json')
-    showToast('备份已导出')
+    const res = await downloadBlob(JSON.stringify(backup, null, 2), backupFilename(), 'application/json')
+    showToast(saveHint(res, backupFilename()))
   }, [showToast])
 
   const importData = useCallback(async (text: string, mode: 'merge' | 'replace') => {

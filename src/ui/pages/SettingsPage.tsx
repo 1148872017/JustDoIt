@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react'
 import { useApp } from '../../data/store'
 import { Segmented, Toggle, Modal } from '../../ui/components'
 import { buildTemplateMarkdown, buildTemplateWorkbook, downloadBlob } from '../../import/template'
+import { saveHint, saveLocationHint } from '../../platform/saveFile'
 import { storage } from '../../data/storage'
 import { countExercises } from '../../import/raw'
 import { resetLabel } from '../../domain/week'
@@ -48,16 +49,15 @@ export function SettingsPage({
   }
 
   const exportTemplate = async (kind: 'xlsx' | 'md') => {
-    if (kind === 'xlsx') {
-      downloadBlob(
-        await buildTemplateWorkbook(),
-        '训练计划导入模板.xlsx',
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      )
-    } else {
-      downloadBlob(buildTemplateMarkdown(), '训练计划导入模板.md', 'text/markdown;charset=utf-8')
-    }
-    showToast('模板已下载')
+    const res =
+      kind === 'xlsx'
+        ? await downloadBlob(
+            await buildTemplateWorkbook(),
+            '训练计划导入模板.xlsx',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          )
+        : await downloadBlob(buildTemplateMarkdown(), '训练计划导入模板.md', 'text/markdown;charset=utf-8')
+    showToast(saveHint(res, kind === 'xlsx' ? '训练计划导入模板.xlsx' : '训练计划导入模板.md'))
   }
 
   return (
@@ -241,7 +241,7 @@ export function SettingsPage({
 
       <div className="section-title">数据</div>
       <div className="setting-group" style={{ marginBottom: 14 }}>
-        <button className="list-link" onClick={exportData}>
+        <button className="list-link" onClick={() => void exportData()}>
           <span>导出训练数据</span>
           <span className="right">{data.plans.length} 个方案 · .json</span>
         </button>
@@ -249,6 +249,9 @@ export function SettingsPage({
           <span>导入训练数据</span>
           <span className="right">合并或覆盖</span>
         </button>
+      </div>
+      <div className="hint" style={{ marginTop: -6, marginBottom: 12 }}>
+        {saveLocationHint()}
       </div>
       <input
         ref={importRef}

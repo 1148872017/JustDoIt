@@ -11,6 +11,7 @@ import { WEEKDAY_LABEL } from '../../domain/types'
 import type { Weekday } from '../../domain/types'
 import { Modal, BackFab, Segmented } from '../components'
 import { buildTemplateMarkdown, buildTemplateWorkbook, downloadBlob } from '../../import/template'
+import { saveHint, saveLocationHint } from '../../platform/saveFile'
 import sampleMd from '../../samples/week-plan.md?raw'
 
 type Step = 1 | 2 | 3
@@ -118,16 +119,15 @@ export function ImportPage({
   }
 
   const downloadTemplate = async (kind: 'xlsx' | 'md') => {
-    if (kind === 'xlsx') {
-      downloadBlob(
-        await buildTemplateWorkbook(),
-        '训练计划导入模板.xlsx',
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      )
-    } else {
-      downloadBlob(buildTemplateMarkdown(), '训练计划导入模板.md', 'text/markdown;charset=utf-8')
-    }
-    showToast('模板已下载')
+    const res =
+      kind === 'xlsx'
+        ? await downloadBlob(
+            await buildTemplateWorkbook(),
+            '训练计划导入模板.xlsx',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          )
+        : await downloadBlob(buildTemplateMarkdown(), '训练计划导入模板.md', 'text/markdown;charset=utf-8')
+    showToast(saveHint(res, kind === 'xlsx' ? '训练计划导入模板.xlsx' : '训练计划导入模板.md'))
   }
 
   const applyMapping = () => {
@@ -240,6 +240,8 @@ export function ImportPage({
           </div>
           <div className="hint">
             模板里已写好表头与示例行，照着填就能一次导入成功
+            <br />
+            {saveLocationHint()}
           </div>
         </>
       )}

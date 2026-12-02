@@ -80,14 +80,12 @@ export function buildTemplateMarkdown(): string {
   return lines.join('\n')
 }
 
-export function downloadBlob(data: BlobPart, filename: string, mime: string): void {
-  const blob = new Blob([data], { type: mime })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  document.body.appendChild(a)
-  a.click()
-  document.body.removeChild(a)
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+/** 兼容旧调用：内部统一走 saveBlob（Android 会弹分享面板） */
+export async function downloadBlob(
+  data: BlobPart,
+  filename: string,
+  mime: string,
+): Promise<{ ok: boolean; path?: string; error?: string }> {
+  const { saveBlob } = await import('../platform/saveFile')
+  return saveBlob(data, filename, mime)
 }
