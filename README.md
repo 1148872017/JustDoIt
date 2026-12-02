@@ -1,7 +1,19 @@
 # JustDoIt · 训练记录器
 
+> 当前版本：**v1.1.1**（变更见 [CHANGELOG.md](./CHANGELOG.md)）
+
 按《健身记录 APP 开发规划方案 v0.7》实现的 **M1 + M2 主体（Web 版）**。
 一套代码，两个产物：浏览器直接跑，加 Capacitor 壳就是 APK。
+
+## 版本与打包
+
+版本号唯一来源是 `package.json`，构建时自动注入前端（设置页底部显示）与 Android `versionName`。
+
+```bash
+npm run build:android   # 构建前端并同步到 Android 工程
+cd android && gradlew.bat assembleDebug
+cd .. && npm run apk    # 产出 JustDoIt-debug_v<版本>.apk，并清理旧包
+```
 
 ## 快速开始
 

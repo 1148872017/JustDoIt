@@ -6,6 +6,7 @@ import { storage } from '../../data/storage'
 import { countExercises } from '../../import/raw'
 import { resetLabel } from '../../domain/week'
 import { SOUND_STYLES, previewSound } from '../../platform/sound'
+import { APP_VERSION_LABEL } from '../../version'
 import { parseBackup } from '../../data/transfer'
 
 function fmtTime(ts: number): string {
@@ -278,7 +279,7 @@ export function SettingsPage({
       <div className="hint">
         数据保存在本机（IndexedDB），不上传任何服务器。
         <br />
-        v0.1.0 · 周进度每周一 06:00 自动归零
+        {APP_VERSION_LABEL} · 周进度按设定的重置时刻自动归零
       </div>
 
       <Modal
