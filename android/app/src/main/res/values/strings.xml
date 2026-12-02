@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">JustDoIt</string>
+    <string name="title_activity_main">JustDoIt</string>
+    <string name="package_name">app.justdoit.training</string>
+    <string name="custom_url_scheme">app.justdoit.training</string>
+</resources>

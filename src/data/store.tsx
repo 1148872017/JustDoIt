@@ -1,0 +1,445 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import type { AppData } from './storage'
+import { loadAll, storage, saveAsset, loadAsset, deleteAsset } from './storage'
+import type { AssetKind } from './storage'
+import type { DayPlan, Personalization, Plan, PlanBackup, Session, Settings } from '../domain/types'
+import { DEFAULT_SETTINGS, emptyPlan } from '../domain/types'
+import { uid } from '../import/raw'
+import { applyBackgroundImage, applyTheme } from '../theme/theme'
+import { buildBackup, backupFilename, parseBackup, mergeBackup } from './transfer'
+import { downloadBlob } from '../import/template'
+
+export const MAX_BG_BYTES = 8 * 1024 * 1024
+export const MAX_GIF_BYTES = 15 * 1024 * 1024
+
+/** 字节 → 人类可读的 MB，避免提示文案和常量脱节 */
+export function mbLabel(bytes: number): string {
+  return `${Math.round(bytes / 1024 / 1024)}MB`
+}
+
+/** 同名方案加序号，避免「切换」时认不出是哪一个 */
+function uniqueName(name: string, plans: Plan[]): string {
+  const base = name.trim() || '未命名方案'
+  if (!plans.some((p) => p.name === base)) return base
+  let i = 2
+  while (plans.some((p) => p.name === `${base} ${i}`)) i++
+  return `${base} ${i}`
+}
+
+interface AppContextValue {
+  data: AppData
+  ready: boolean
+  toast: string | null
+  showToast: (msg: string, ms?: number) => void
+  refresh: () => Promise<void>
+  savePlan: (plan: Plan) => Promise<void>
+  /** 导入：overwrite 覆盖当前方案，new 另存为新方案 */
+  importPlan: (plan: Plan, mode: 'overwrite' | 'new') => Promise<void>
+  switchPlan: (planId: string) => Promise<void>
+  createPlan: (name?: string) => Promise<string>
+  duplicatePlan: (planId: string) => Promise<string>
+  renamePlan: (planId: string, name: string) => Promise<void>
+  deletePlan: (planId: string) => Promise<boolean>
+  restoreBackup: (backupId: string) => Promise<boolean>
+  updateSettings: (patch: Partial<Settings>) => Promise<void>
+  updatePersonalization: (patch: Partial<Personalization>) => Promise<void>
+  saveSession: (session: Session) => Promise<void>
+  activeSessionFor: (dayPlanId: string, weekKey: string) => Session | undefined
+  /** 自定义底图 / 训练 GIF 的 object URL */
+  bgUrl: string | null
+  gifUrl: string | null
+  uploadAsset: (kind: AssetKind, file: File) => Promise<boolean>
+  clearAsset: (kind: AssetKind) => Promise<void>
+  /** 导出全部结构化数据为 JSON 文件 */
+  exportData: () => void
+  /** 导入备份：merge 追加 / replace 覆盖 */
+  importData: (text: string, mode: 'merge' | 'replace') => Promise<{ ok: boolean; message: string }>
+}
+
+const Ctx = createContext<AppContextValue | null>(null)
+
+export function AppProvider({ children }: { children: React.ReactNode }) {
+  const [data, setData] = useState<AppData>(() => {
+    const p = emptyPlan()
+    return {
+      plans: [p],
+      activePlanId: p.id,
+      plan: p,
+      sessions: [],
+      settings: DEFAULT_SETTINGS,
+      backups: [],
+    }
+  })
+  const [ready, setReady] = useState(false)
+  const [toast, setToast] = useState<string | null>(null)
+  const [bgUrl, setBgUrl] = useState<string | null>(null)
+  const [gifUrl, setGifUrl] = useState<string | null>(null)
+  const urlsRef = useRef<{ bg: string | null; gif: string | null }>({ bg: null, gif: null })
+  const toastTimer = useRef<number | null>(null)
+  const dataRef = useRef(data)
+  dataRef.current = data
+
+  const refresh = useCallback(async () => {
+    const next = await loadAll()
+    setData(next)
+    setReady(true)
+  }, [])
+
+  useEffect(() => {
+    void refresh()
+  }, [refresh])
+
+  /* 首次加载素材，生成 object URL */
+  useEffect(() => {
+    let alive = true
+    void (async () => {
+      const [bg, gif] = await Promise.all([loadAsset('bg'), loadAsset('gif')])
+      if (!alive) return
+      if (bg) {
+        const u = URL.createObjectURL(bg)
+        urlsRef.current.bg = u
+        setBgUrl(u)
+      }
+      if (gif) {
+        const u = URL.createObjectURL(gif)
+        urlsRef.current.gif = u
+        setGifUrl(u)
+      }
+    })()
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  /* 主题 + 底图应用 */
+  useEffect(() => {
+    applyTheme(data.settings.personalization)
+  }, [data.settings.personalization])
+
+  useEffect(() => {
+    applyBackgroundImage(bgUrl)
+  }, [bgUrl])
+
+  const showToast = useCallback((msg: string, ms = 2600) => {
+    setToast(msg)
+    if (toastTimer.current) window.clearTimeout(toastTimer.current)
+    toastTimer.current = window.setTimeout(() => setToast(null), ms)
+  }, [])
+
+  /** 编辑保存（不产生备份） */
+  const savePlan = useCallback(async (plan: Plan) => {
+    const current = dataRef.current
+    const plans = current.plans.map((p) => (p.id === plan.id ? plan : p))
+    const next = { ...current, plans, plan }
+    await storage.savePlans(plans, current.activePlanId)
+    setData(next)
+  }, [])
+
+  /** 导入：overwrite 覆盖当前方案（先备份），new 追加为新方案 */
+  const importPlan = useCallback(async (plan: Plan, mode: 'overwrite' | 'new') => {
+    const current = dataRef.current
+
+    if (mode === 'new') {
+      const named = { ...plan, name: uniqueName(plan.name, current.plans) }
+      const plans = [...current.plans, named]
+      await storage.savePlans(plans, named.id)
+      setData({ ...current, plans, activePlanId: named.id, plan: named })
+      return
+    }
+
+    const backups: PlanBackup[] = [
+      {
+        id: uid('bk'),
+        planSnapshot: current.plan,
+        planName: current.plan.name,
+        backedUpAt: Date.now(),
+        reason: 'import_overwrite',
+      },
+      ...current.backups,
+    ].slice(0, 3)
+
+    const idx = current.plans.findIndex((p) => p.id === current.activePlanId)
+    const plans =
+      idx >= 0
+        ? current.plans.map((p, i) => (i === idx ? plan : p))
+        : [...current.plans, plan]
+
+    await storage.saveBackups(backups)
+    await storage.savePlans(plans, plan.id)
+    setData({ ...current, plans, activePlanId: plan.id, plan, backups })
+  }, [])
+
+  const switchPlan = useCallback(async (planId: string) => {
+    const current = dataRef.current
+    const plan = current.plans.find((p) => p.id === planId)
+    if (!plan) return
+    await storage.savePlans(current.plans, planId)
+    setData({ ...current, activePlanId: planId, plan })
+  }, [])
+
+  const createPlan = useCallback(async (name?: string) => {
+    const current = dataRef.current
+    const plan = emptyPlan(uniqueName(name || `新方案 ${current.plans.length + 1}`, current.plans))
+    const plans = [...current.plans, plan]
+    await storage.savePlans(plans, plan.id)
+    setData({ ...current, plans, activePlanId: plan.id, plan })
+    return plan.id
+  }, [])
+
+  const duplicatePlan = useCallback(async (planId: string) => {
+    const current = dataRef.current
+    const source = current.plans.find((p) => p.id === planId)
+    if (!source) return ''
+    const copy: Plan = {
+      ...JSON.parse(JSON.stringify(source)),
+      id: uid('plan'),
+      name: uniqueName(`${source.name} 副本`, current.plans),
+      importedAt: Date.now(),
+      isActive: true,
+    }
+    // 重新生成内部 id，避免与源方案的动作 id 冲突
+    copy.days = copy.days.map((d) => ({
+      ...d,
+      id: uid('day'),
+      exercises: d.exercises.map((e) => ({ ...e, id: uid('ex') })),
+    }))
+    const plans = [...current.plans, copy]
+    await storage.savePlans(plans, copy.id)
+    setData({ ...current, plans, activePlanId: copy.id, plan: copy })
+    return copy.id
+  }, [])
+
+  const renamePlan = useCallback(async (planId: string, name: string) => {
+    const current = dataRef.current
+    const trimmed = name.trim()
+    if (!trimmed) return
+    const plans = current.plans.map((p) => (p.id === planId ? { ...p, name: trimmed } : p))
+    const plan = plans.find((p) => p.id === current.activePlanId) ?? current.plan
+    await storage.savePlans(plans, current.activePlanId)
+    setData({ ...current, plans, plan })
+  }, [])
+
+  const deletePlan = useCallback(async (planId: string) => {
+    const current = dataRef.current
+    if (current.plans.length <= 1) return false
+    const plans = current.plans.filter((p) => p.id !== planId)
+    const activePlanId =
+      current.activePlanId === planId ? plans[0].id : current.activePlanId
+    const plan = plans.find((p) => p.id === activePlanId) ?? plans[0]
+    await storage.savePlans(plans, activePlanId)
+    setData({ ...current, plans, activePlanId, plan })
+    return true
+  }, [])
+
+  const exportData = useCallback(() => {
+    const backup = buildBackup(dataRef.current)
+    downloadBlob(JSON.stringify(backup, null, 2), backupFilename(), 'application/json')
+    showToast('备份已导出')
+  }, [showToast])
+
+  const importData = useCallback(async (text: string, mode: 'merge' | 'replace') => {
+    const parsed = parseBackup(text)
+    if (!parsed.ok) return { ok: false, message: parsed.error }
+
+    const current = dataRef.current
+    if (mode === 'replace') {
+      const plans = parsed.data.plans
+      const activePlanId = parsed.data.activePlanId
+      const plan = plans.find((p) => p.id === activePlanId) ?? plans[0]
+      await storage.savePlans(plans, activePlanId)
+      await storage.saveSessions(parsed.data.sessions)
+      await storage.saveSettings(parsed.data.settings)
+      setData({
+        ...current,
+        plans,
+        activePlanId,
+        plan,
+        sessions: parsed.data.sessions,
+        settings: parsed.data.settings,
+      })
+      return { ok: true, message: `已恢复 ${plans.length} 个方案、${parsed.data.sessions.length} 条记录` }
+    }
+
+    const merged = mergeBackup(current, parsed.data)
+    const plan = merged.plans.find((p) => p.id === merged.activePlanId) ?? merged.plans[0]
+    await storage.savePlans(merged.plans, merged.activePlanId)
+    await storage.saveSessions(merged.sessions)
+    setData({ ...current, plans: merged.plans, sessions: merged.sessions, activePlanId: merged.activePlanId, plan })
+    return {
+      ok: true,
+      message: `新增 ${merged.addedPlans} 个方案、${merged.addedSessions} 条记录`,
+    }
+  }, [])
+
+  const restoreBackup = useCallback(async (backupId: string) => {
+    const current = dataRef.current
+    const target = current.backups.find((b) => b.id === backupId)
+    if (!target) return false
+    const backups: PlanBackup[] = [
+      {
+        id: uid('bk'),
+        planSnapshot: current.plan,
+        planName: current.plan.name,
+        backedUpAt: Date.now(),
+        reason: 'restore',
+      },
+      ...current.backups.filter((b) => b.id !== backupId),
+    ].slice(0, 3)
+    const restored: Plan = {
+      ...target.planSnapshot,
+      isActive: true,
+      importedAt: target.planSnapshot.importedAt,
+    }
+    const plans = current.plans.map((p) => (p.id === current.activePlanId ? restored : p))
+    await storage.saveBackups(backups)
+    await storage.savePlans(plans, current.activePlanId)
+    setData({ ...current, plans, plan: restored, backups })
+    return true
+  }, [])
+
+  const updateSettings = useCallback(async (patch: Partial<Settings>) => {
+    const current = dataRef.current
+    const settings = { ...current.settings, ...patch }
+    await storage.saveSettings(settings)
+    setData({ ...current, settings })
+  }, [])
+
+  const updatePersonalization = useCallback(async (patch: Partial<Personalization>) => {
+    const current = dataRef.current
+    const personalization = { ...current.settings.personalization, ...patch }
+    const settings = { ...current.settings, personalization }
+    await storage.saveSettings(settings)
+    setData({ ...current, settings })
+  }, [])
+
+  const uploadAsset = useCallback(async (kind: AssetKind, file: File): Promise<boolean> => {
+    const limit = kind === 'gif' ? MAX_GIF_BYTES : MAX_BG_BYTES
+    if (file.size > limit) {
+      showToast(`文件超过 ${mbLabel(limit)}，换个小一点的`)
+      return false
+    }
+    if (kind === 'gif' && !/gif$/i.test(file.type) && !/\.gif$/i.test(file.name)) {
+      showToast('GIF 模式只支持 .gif 动图')
+      return false
+    }
+    // 底图只收静态图：动图会一直解码，滚动时掉帧明显
+    if (kind === 'bg' && (/gif$/i.test(file.type) || /\.gif$/i.test(file.name))) {
+      showToast('底图只支持静态图片（JPG / PNG / WebP）')
+      return false
+    }
+    try {
+      await saveAsset(kind, file)
+    } catch {
+      showToast('保存失败：本机存储空间不足')
+      return false
+    }
+    const url = URL.createObjectURL(file)
+    const old = urlsRef.current[kind]
+    urlsRef.current[kind] = url
+    if (kind === 'bg') setBgUrl(url)
+    else setGifUrl(url)
+    if (old) URL.revokeObjectURL(old)
+    showToast(kind === 'gif' ? 'GIF 已保存' : '底图已更新')
+    return true
+  }, [showToast])
+
+  const clearAsset = useCallback(async (kind: AssetKind) => {
+    await deleteAsset(kind)
+    const old = urlsRef.current[kind]
+    urlsRef.current[kind] = null
+    if (kind === 'bg') setBgUrl(null)
+    else setGifUrl(null)
+    if (old) URL.revokeObjectURL(old)
+    if (kind === 'gif') {
+      const current = dataRef.current
+      const personalization = { ...current.settings.personalization, gifMode: false }
+      const settings = { ...current.settings, personalization }
+      await storage.saveSettings(settings)
+      setData({ ...current, settings })
+    }
+    showToast(kind === 'gif' ? 'GIF 已移除' : '底图已移除')
+  }, [showToast])
+
+  const saveSession = useCallback(async (session: Session) => {
+    const current = dataRef.current
+    const exists = current.sessions.some((s) => s.id === session.id)
+    const sessions = exists
+      ? current.sessions.map((s) => (s.id === session.id ? session : s))
+      : [...current.sessions, session]
+    await storage.saveSessions(sessions)
+    setData({ ...current, sessions })
+  }, [])
+
+  const activeSessionFor = useCallback(
+    (dayPlanId: string, weekKey: string) =>
+      dataRef.current.sessions
+        .filter((s) => s.dayPlanId === dayPlanId && s.weekKey === weekKey && s.status === 'active')
+        .sort((a, b) => b.startedAt - a.startedAt)[0],
+    [],
+  )
+
+  const value = useMemo<AppContextValue>(
+    () => ({
+      data,
+      ready,
+      toast,
+      showToast,
+      refresh,
+      savePlan,
+      importPlan,
+      switchPlan,
+      createPlan,
+      duplicatePlan,
+      renamePlan,
+      deletePlan,
+      restoreBackup,
+      updateSettings,
+      updatePersonalization,
+      saveSession,
+      activeSessionFor,
+      bgUrl,
+      gifUrl,
+      uploadAsset,
+      clearAsset,
+      exportData,
+      importData,
+    }),
+    [
+      data,
+      ready,
+      toast,
+      showToast,
+      refresh,
+      savePlan,
+      importPlan,
+      switchPlan,
+      createPlan,
+      duplicatePlan,
+      renamePlan,
+      deletePlan,
+      restoreBackup,
+      updateSettings,
+      updatePersonalization,
+      saveSession,
+      activeSessionFor,
+      bgUrl,
+      gifUrl,
+      uploadAsset,
+      clearAsset,
+      exportData,
+      importData,
+    ],
+  )
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>
+}
+
+export function useApp(): AppContextValue {
+  const v = useContext(Ctx)
+  if (!v) throw new Error('useApp must be used inside AppProvider')
+  return v
+}
+
+export function useTodayDay(plan: Plan, weekday: number): DayPlan | undefined {
+  return plan.days.find((d) => d.weekday === weekday)
+}

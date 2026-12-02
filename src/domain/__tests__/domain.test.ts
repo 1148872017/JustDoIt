@@ -1,0 +1,556 @@
+import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { parseScheme, parseRest, parseSubstitutes, parseWeekday } from '../scheme'
+import { weekKeyOf, trainingWeekdayOf, nextResetAt } from '../week'
+import {
+  begin,
+  completeSet,
+  createTrainState,
+  doneSets,
+  isTimingPaused,
+  pauseTiming,
+  plus15,
+  resumeTiming,
+  skippedSets,
+  tick,
+  timingRemainingMs,
+  totalSets,
+} from '../machine'
+import type { SessionSnapshot } from '../types'
+import { parseMarkdownPlan } from '../../import/markdown'
+import { toPlan } from '../../import/raw'
+import { progressOfSession } from '../progress'
+import { overallStats, streakDays, recentWeeks } from '../stats'
+import { sanitizePlan, sanitizeSession, sanitizeSettings } from '../sanitize'
+import { buildBackup, parseBackup, mergeBackup } from '../../data/transfer'
+
+describe('方案解析（附录 A.2）', () => {
+  const cases: Array<[string, string, number, string, number, boolean]> = [
+    ['15次×4组', 'reps', 15, '次', 4, false],
+    ['12次×4组（每侧）', 'reps', 12, '次', 4, true],
+    ['保持35秒×2组（每侧）', 'duration', 35, '秒', 2, true],
+    ['40秒×2组', 'duration', 40, '秒', 2, false],
+    ['2分钟', 'duration', 120, '秒', 1, false],
+    ['5次深慢呼吸×2组', 'reps', 5, '次', 2, false],
+    ['正反各10圈×2组', 'reps', 10, '圈', 2, false],
+    ['30秒×2组', 'duration', 30, '秒', 2, false],
+    ['10次×3组', 'reps', 10, '次', 3, false],
+  ]
+
+  it.each(cases)('%s', (raw, metric, value, unit, sets, perSide) => {
+    const p = parseScheme(raw)
+    expect(p.metric).toBe(metric)
+    expect(p.value).toBe(value)
+    expect(p.unitLabel).toBe(unit)
+    expect(p.sets).toBe(sets)
+    expect(p.perSide).toBe(perSide)
+    // 只有「2分钟」这类没写组数的会按 A.4 标红待确认，其余应零歧义
+    expect(p.needsConfirm).toEqual(sets === 1 && !raw.includes('组') ? ['sets'] : [])
+  })
+
+  it('无法解析时兜底为 1 组并标红', () => {
+    const p = parseScheme('随便做做')
+    expect(p.sets).toBe(1)
+    expect(p.needsConfirm).toContain('sets')
+    expect(p.needsConfirm).toContain('scheme')
+  })
+})
+
+describe('休息解析', () => {
+  it('区间取下限并标需确认', () => {
+    const r = parseRest('120-150')
+    expect(r.restSec).toBe(120)
+    expect(r.restNeedsConfirm).toBe(true)
+    expect(r.restSecRaw).toBe('120-150')
+  })
+  it('空值默认 60', () => {
+    expect(parseRest('').restSec).toBe(60)
+  })
+  it('0 表示不休息', () => {
+    expect(parseRest('0').restSec).toBe(0)
+  })
+})
+
+describe('替换方案解析（附录 B.3）', () => {
+  it('自由格式单元格拆成多个替换', () => {
+    const raw =
+      '居家替换：垫子不够高就用瑜伽垫<br>15次×4组<br>出门替换：弹力绳夹胸（轻张力）<br>15次×3组'
+    const subs = parseSubstitutes(raw)
+    expect(subs).toHaveLength(2)
+    expect(subs[0].label).toBe('居家')
+    expect(subs[0].name).toContain('瑜伽垫')
+    expect(subs[0].sets).toBe(4)
+    expect(subs[1].label).toBe('出门')
+    expect(subs[1].sets).toBe(3)
+  })
+
+  it('模板列格式 标签：动作名 方案', () => {
+    const subs = parseSubstitutes('居家：跪姿宽距俯卧撑 15次×3组')
+    expect(subs).toHaveLength(1)
+    expect(subs[0].name).toBe('跪姿宽距俯卧撑')
+    expect(subs[0].sets).toBe(3)
+  })
+})
+
+describe('星期映射', () => {
+  it('中文 / 英文 / 数字', () => {
+    expect(parseWeekday('周一')).toBe(1)
+    expect(parseWeekday('星期日')).toBe(7)
+    expect(parseWeekday('周天')).toBe(7)
+    expect(parseWeekday('Wed')).toBe(3)
+    expect(parseWeekday('5')).toBe(5)
+  })
+})
+
+describe('周键（决策四）', () => {
+  it('周一 05:59 仍属上一周', () => {
+    const d = new Date(2026, 11, 7, 5, 59, 0) // 2026-12-07 周一
+    expect(weekKeyOf(d)).toBe('2026-11-30')
+    expect(trainingWeekdayOf(d)).toBe(7)
+  })
+  it('周一 06:01 进入新一周', () => {
+    const d = new Date(2026, 11, 7, 6, 1, 0)
+    expect(weekKeyOf(d)).toBe('2026-12-07')
+    expect(trainingWeekdayOf(d)).toBe(1)
+  })
+  it('周三 14:00 属本周', () => {
+    const d = new Date(2026, 11, 9, 14, 0, 0)
+    expect(weekKeyOf(d)).toBe('2026-12-07')
+    expect(trainingWeekdayOf(d)).toBe(3)
+  })
+
+  it('自定义重置时刻：00:00 时周一凌晨即进新周', () => {
+    const d = new Date(2026, 11, 7, 0, 30, 0) // 周一 00:30
+    expect(weekKeyOf(d, 6)).toBe('2026-11-30')
+    expect(weekKeyOf(d, 0)).toBe('2026-12-07')
+    expect(trainingWeekdayOf(d, 0)).toBe(1)
+  })
+
+  it('自定义重置时刻：22:00 时周一晚上仍算上一周', () => {
+    const d = new Date(2026, 11, 7, 21, 0, 0) // 周一 21:00
+    expect(weekKeyOf(d, 22)).toBe('2026-11-30')
+    expect(trainingWeekdayOf(d, 22)).toBe(7)
+    const later = new Date(2026, 11, 7, 22, 30, 0)
+    expect(weekKeyOf(later, 22)).toBe('2026-12-07')
+    expect(trainingWeekdayOf(later, 22)).toBe(1)
+  })
+
+  it('nextResetAt 落在下一个重置时刻', () => {
+    const d = new Date(2026, 11, 9, 14, 0, 0) // 周三
+    const next = nextResetAt(d, 6)
+    expect(next.getDay()).toBe(1) // 周一
+    expect(next.getHours()).toBe(6)
+  })
+})
+
+function makeSnapshot(sets = 3, metric: 'reps' | 'duration' = 'duration', value = 60): SessionSnapshot {
+  return {
+    planId: 'p',
+    planName: '测试',
+    dayTitle: '测试日',
+    weekday: 1,
+    exercises: [
+      {
+        exerciseId: 'e1',
+        name: '平板支撑',
+        tag: '训练',
+        metric,
+        value,
+        unitLabel: metric === 'duration' ? '秒' : '次',
+        sets,
+        restSec: 60,
+        leadInSec: 3,
+        perSide: false,
+        rawScheme: `${value}${metric === 'duration' ? '秒' : '次'}×${sets}组`,
+        cues: '',
+        substitutes: [],
+      },
+    ],
+  }
+}
+
+describe('状态机：准备阶段不占用动作时长（v0.7 核心）', () => {
+  it('3-2-1 结束后才起算完整 60 秒', () => {
+    let s = createTrainState(makeSnapshot(), {
+      weekKey: '2026-11-30',
+      transitionRestSec: 60,
+      vibrateOnTimeUp: false,
+      soundOn: false,
+      startedAt: 0,
+    })
+    expect(s.phase).toBe('SET_READY')
+
+    s = begin(s, 1000)
+    expect(s.phase).toBe('SET_LEADIN')
+    expect(s.leadInEndAt).toBe(4000)
+
+    s = tick(s, 4000)
+    expect(s.phase).toBe('SET_LEADIN') // 显示「开始！」
+    expect(s.leadInGoAt).toBe(4000)
+
+    s = tick(s, 4600)
+    expect(s.phase).toBe('SET_TIMING')
+    // 从此刻起算完整 60 秒，不是 57 秒
+    expect(s.timingTotalMs).toBe(60000)
+    expect((s.timingEndAt ?? 0) - 4600).toBe(60000)
+  })
+
+  it('计时归零 → 时间到；+15s 可多次累计', () => {
+    let s = createTrainState(makeSnapshot(2), {
+      weekKey: '2026-11-30',
+      transitionRestSec: 0,
+      vibrateOnTimeUp: true,
+      soundOn: false,
+      startedAt: 0,
+    })
+    s = begin(s, 0)
+    s = tick(s, 3000)
+    s = tick(s, 3600)
+    expect(s.phase).toBe('SET_TIMING')
+    s = tick(s, 3600 + 60000)
+    expect(s.phase).toBe('SET_TIMEUP')
+
+    s = plus15(s, 70000)
+    expect(s.phase).toBe('SET_TIMING')
+    expect(s.exercises[0].setExtra[0]).toBe(15)
+    expect(s.timingTotalMs).toBe(15000)
+
+    s = tick(s, 85000)
+    expect(s.phase).toBe('SET_TIMEUP')
+    s = plus15(s, 86000)
+    expect(s.exercises[0].setExtra[0]).toBe(30)
+  })
+
+  it('次数型走同样的准备倒计时，之后进入 SET_ACTIVE', () => {
+    let s = createTrainState(makeSnapshot(2, 'reps', 10), {
+      weekKey: '2026-11-30',
+      transitionRestSec: 0,
+      vibrateOnTimeUp: false,
+      soundOn: false,
+      startedAt: 0,
+    })
+    s = begin(s, 0)
+    expect(s.phase).toBe('SET_LEADIN')
+    s = tick(s, 3600)
+    expect(s.phase).toBe('SET_ACTIVE')
+    expect(s.timingEndAt).toBeNull()
+  })
+
+  it('leadInSec = 0 时直接进入正式状态', () => {
+    const snap = makeSnapshot(1, 'reps', 10)
+    snap.exercises[0].leadInSec = 0
+    let s = createTrainState(snap, {
+      weekKey: '2026-11-30',
+      transitionRestSec: 0,
+      vibrateOnTimeUp: false,
+      soundOn: false,
+      startedAt: 0,
+    })
+    s = begin(s, 0)
+    expect(s.phase).toBe('SET_ACTIVE')
+  })
+
+  it('完成一组后进组间休息，休息归零 → 休息结束', () => {
+    let s = createTrainState(makeSnapshot(2, 'reps', 10), {
+      weekKey: '2026-11-30',
+      transitionRestSec: 60,
+      vibrateOnTimeUp: false,
+      soundOn: false,
+      startedAt: 0,
+    })
+    s = begin(s, 0)
+    s = tick(s, 3600)
+    s = completeSet(s, 10000)
+    expect(s.phase).toBe('REST')
+    expect(s.setIndex).toBe(1)
+    expect(s.restEndAt).toBe(70000)
+    s = tick(s, 70000)
+    expect(s.phase).toBe('REST_ALARM')
+  })
+
+  it('跳过不计入完成率', () => {    let s = createTrainState(makeSnapshot(3, 'reps', 10), {
+      weekKey: '2026-11-30',
+      transitionRestSec: 0,
+      vibrateOnTimeUp: false,
+      soundOn: false,
+      startedAt: 0,
+    })
+    s = begin(s, 0)
+    s = tick(s, 3600)
+    s = completeSet(s, 5000)
+    expect(totalSets(s)).toBe(3)
+    expect(doneSets(s)).toBe(1)
+    expect(skippedSets(s)).toBe(0)
+  })
+})
+
+describe('Markdown 解析（验收用例 1）', () => {
+  const md = readFileSync(resolve(__dirname, '../../samples/week-plan.md'), 'utf-8')
+  const doc = parseMarkdownPlan(md, '示例')
+
+  it('识别出 7 天', () => {
+    expect(doc.days).toHaveLength(7)
+    expect(doc.days.map((d) => d.weekday)).toEqual([1, 2, 3, 4, 5, 6, 7])
+  })
+
+  it('周一有热身/训练/拉伸三类动作，且跳过进阶表', () => {
+    const monday = doc.days.find((d) => d.weekday === 1)!
+    expect(monday.rows.length).toBeGreaterThanOrEqual(10)
+    const tags = new Set(monday.rows.map((r) => r.tag))
+    expect(tags.has('热身')).toBe(true)
+    expect(tags.has('训练')).toBe(true)
+    expect(tags.has('拉伸')).toBe(true)
+    // 进阶/降阶表不能被导入
+    expect(monday.rows.some((r) => /进阶表现|降阶/.test(r.name))).toBe(false)
+  })
+
+  it('周日只有放松类动作，没有「训练」', () => {
+    const sunday = doc.days.find((d) => d.weekday === 7)!
+    expect(sunday.rows.length).toBeGreaterThan(0)
+    expect(sunday.rows.every((r) => r.tag !== '训练')).toBe(true)
+  })
+
+  it('构建出的 Plan 字段正确：休息区间 / 时长型 / 替换', () => {
+    const plan = toPlan(doc, 'markdown', '示例')
+    const tuesday = plan.days.find((d) => d.weekday === 2)!
+    const pullup = tuesday.exercises.find((e) => e.name.includes('引体向上'))!
+    expect(pullup.restSec).toBe(120)
+    expect(pullup.restNeedsConfirm).toBe(true)
+    expect(pullup.substitutes.length).toBe(2)
+
+    const monday = plan.days.find((d) => d.weekday === 1)!
+    const plank = monday.exercises.find((e) => e.name.includes('平板支撑触肩'))!
+    expect(plank.metric).toBe('duration')
+    expect(plank.value).toBe(30)
+    expect(plank.sets).toBe(2)
+  })
+})
+
+describe('计时暂停（v0.8）', () => {
+  const opts = {
+    weekKey: '2026-11-30',
+    transitionRestSec: 0,
+    vibrateOnTimeUp: false,
+    soundOn: false,
+    startedAt: 0,
+  }
+
+  it('暂停后剩余时间冻结，且不会触发到点', () => {
+    let s = createTrainState(makeSnapshot(1), opts)
+    s = begin(s, 0)
+    s = tick(s, 3000)
+    s = tick(s, 3600) // 进入 SET_TIMING，60 秒
+    expect(s.phase).toBe('SET_TIMING')
+
+    s = tick(s, 13600) // 过了 10 秒
+    expect(timingRemainingMs(s, 13600)).toBe(50000)
+
+    s = pauseTiming(s, 13600)
+    expect(isTimingPaused(s)).toBe(true)
+    expect(timingRemainingMs(s, 13600)).toBe(50000)
+
+    // 暂停 2 分钟后时间仍在原处
+    s = tick(s, 13600 + 120000)
+    expect(s.phase).toBe('SET_TIMING')
+    expect(timingRemainingMs(s, 13600 + 120000)).toBe(50000)
+  })
+
+  it('继续后从冻结值接着走，暂停时长不计入', () => {
+    let s = createTrainState(makeSnapshot(1), opts)
+    s = begin(s, 0)
+    s = tick(s, 3000)
+    s = tick(s, 3600)
+    s = tick(s, 13600)
+    s = pauseTiming(s, 13600)
+    s = resumeTiming(s, 13600 + 60000)
+    expect(isTimingPaused(s)).toBe(false)
+    expect(timingRemainingMs(s, 13600 + 60000)).toBe(50000)
+    // 再走 50 秒才到点
+    s = tick(s, 13600 + 60000 + 49000)
+    expect(s.phase).toBe('SET_TIMING')
+    s = tick(s, 13600 + 60000 + 50000)
+    expect(s.phase).toBe('SET_TIMEUP')
+  })
+
+  it('暂停中完成本组不会留下脏状态', () => {
+    let s = createTrainState(makeSnapshot(2), opts)
+    s = begin(s, 0)
+    s = tick(s, 3000)
+    s = tick(s, 3600)
+    s = pauseTiming(s, 5000)
+    s = completeSet(s, 6000)
+    expect(s.phase).toBe('REST') // 还有第 2 组 → 组间休息
+    expect(s.timingPausedAt).toBeNull()
+    expect(doneSets(s)).toBe(1)
+  })
+})
+
+describe('历史统计', () => {
+  const mk = (startedAt: number, done: number, skipped: number, endedAt?: number): any => ({
+    id: `s${startedAt}`,
+    weekKey: weekKeyOf(new Date(startedAt)),
+    startedAt,
+    endedAt: endedAt ?? startedAt + 30 * 60000,
+    status: 'finished',
+    snapshot: { weekday: 1, dayTitle: '推日', planName: '测试' },
+    records: [
+      ...Array.from({ length: done }, () => ({ status: 'done' })),
+      ...Array.from({ length: skipped }, () => ({ status: 'skipped' })),
+    ],
+  })
+
+  it('整体完成率按组数加权，跳过拉低完成率', () => {
+    const sessions = [mk(new Date(2026, 11, 1, 20).getTime(), 8, 2), mk(new Date(2026, 11, 2, 20).getTime(), 4, 0)]
+    const s = overallStats(sessions)
+    expect(s.sessions).toBe(2)
+    expect(s.doneSets).toBe(12)
+    expect(s.totalSets).toBe(14)
+    expect(s.percent).toBe(86)
+    expect(s.days).toBe(2)
+  })
+
+  it('连续天数从今天或昨天起算', () => {
+    const today = new Date(2026, 11, 9, 12)
+    const d = (offset: number) => {
+      const x = new Date(today)
+      x.setDate(x.getDate() - offset)
+      return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`
+    }
+    expect(streakDays(new Set([d(0), d(1), d(2)]), today)).toBe(3)
+    // 今天没练，昨天练了 → 仍然算连击
+    expect(streakDays(new Set([d(1), d(2)]), today)).toBe(2)
+    // 断了
+    expect(streakDays(new Set([d(2)]), today)).toBe(0)
+  })
+
+  it('近 4 周趋势按 weekKey 聚合', () => {
+    const weeks = recentWeeks([mk(new Date(2026, 11, 9, 20).getTime(), 6, 0)], 4, 6, new Date(2026, 11, 9, 22))
+    expect(weeks).toHaveLength(4)
+    expect(weeks[3].label).toBe('本周')
+    expect(weeks[3].percent).toBe(100)
+    expect(weeks[0].percent).toBe(0)
+  })
+})
+
+describe('进度口径（决策三）', () => {
+  it('跳过组计入已处理但不计入完成率', () => {
+    const session: any = {
+      id: 's',
+      records: [
+        { status: 'done' },
+        { status: 'done' },
+        { status: 'skipped' },
+        { status: 'skipped' },
+      ],
+    }
+    const p = progressOfSession(session)
+    expect(p.totalSets).toBe(4)
+    expect(p.doneSets).toBe(2)
+    expect(p.percent).toBe(50)
+    expect(p.finished).toBe(true)
+    expect(p.full).toBe(false)
+  })
+})
+
+describe('数据消毒（异常数据兜底）', () => {
+  it('方案缺 days → 补成 7 天休息日', () => {
+    const p = sanitizePlan({ id: 'p1', name: '坏方案' })!
+    expect(p.days).toHaveLength(7)
+    expect(p.days.every((d) => d.isRestDay)).toBe(true)
+    expect(p.name).toBe('坏方案')
+  })
+
+  it('动作缺字段 → 用安全默认值补齐', () => {
+    const p = sanitizePlan({
+      id: 'p2',
+      name: 'x',
+      days: [{ weekday: 1, exercises: [{ name: '深蹲' }] }],
+    })!
+    const ex = p.days[0].exercises[0]
+    expect(ex.metric).toBe('reps')
+    expect(ex.sets).toBe(1)
+    expect(ex.restSec).toBe(60)
+    expect(ex.tag).toBe('训练')
+    expect(ex.substitutes).toEqual([])
+  })
+
+  it('非法 tag / weekday 归一化', () => {
+    const p = sanitizePlan({ days: [{ weekday: 1, exercises: [{ name: 'x', tag: '乱写' }] }] })!
+    expect(p.days).toHaveLength(7)
+    expect(p.days[0].exercises[0].tag).toBe('训练')
+  })
+
+  it('完全不是对象 → 返回 null', () => {
+    expect(sanitizePlan(null)).toBeNull()
+    expect(sanitizePlan('abc')).toBeNull()
+    expect(sanitizePlan([])).toBeNull()
+  })
+
+  it('没有快照的训练记录被丢弃', () => {
+    expect(sanitizeSession({ id: 's1', startedAt: 1 })).toBeNull()
+    const ok = sanitizeSession({ id: 's2', snapshot: { weekday: 3, exercises: [] }, records: [] })
+    expect(ok?.snapshot.weekday).toBe(3)
+  })
+
+  it('设置越界值被夹回合法范围', () => {
+    const s = sanitizeSettings({ weekResetHour: 99, transitionRestSec: 45, leadInSec: 7, personalization: { bgOpacity: 300 } })
+    expect(s.weekResetHour).toBe(23)
+    expect(s.transitionRestSec).toBe(60)
+    expect(s.leadInSec).toBe(3)
+    expect(s.personalization.bgOpacity).toBe(100)
+  })
+})
+
+describe('备份导出 / 导入', () => {
+  const data: any = {
+    plans: [
+      { id: 'p1', name: '方案A', sourceType: 'manual', importedAt: 1, isActive: true, days: [] },
+    ],
+    activePlanId: 'p1',
+    sessions: [],
+    settings: { weekResetHour: 6 },
+    backups: [],
+  }
+
+  it('导出结构带 app / version', () => {
+    const b = buildBackup(data)
+    expect(b.app).toBe('justdoit')
+    expect(b.version).toBe(1)
+    expect(b.plans).toHaveLength(1)
+  })
+
+  it('非 JSON / 非本应用 / 版本过新 都被拒绝', () => {
+    expect(parseBackup('not json').ok).toBe(false)
+    expect(parseBackup(JSON.stringify({ app: 'other' })).ok).toBe(false)
+    expect(parseBackup(JSON.stringify({ app: 'justdoit', version: 99, plans: [] })).ok).toBe(false)
+    expect(parseBackup(JSON.stringify({ app: 'justdoit', version: 1 })).ok).toBe(false)
+  })
+
+  it('合法备份解析后方案被补齐 7 天', () => {
+    const r = parseBackup(JSON.stringify({ app: 'justdoit', version: 1, plans: [{ id: 'p9', name: '旧备份' }] }))
+    expect(r.ok).toBe(true)
+    if (r.ok) {
+      expect(r.data.plans[0].days).toHaveLength(7)
+      expect(r.data.activePlanId).toBe('p9')
+    }
+  })
+
+  it('合并时同名方案自动改名、重复 id 跳过', () => {
+    const incoming: any = {
+      app: 'justdoit',
+      version: 1,
+      exportedAt: '',
+      plans: [
+        { id: 'p1', name: '方案A', days: [] },
+        { id: 'p2', name: '方案A', days: [] },
+      ],
+      activePlanId: 'p1',
+      sessions: [],
+      settings: data.settings,
+    }
+    const m = mergeBackup(data, incoming)
+    expect(m.addedPlans).toBe(1) // p1 已存在且同名 → 跳过
+    expect(m.plans.some((p) => p.name === '方案A 2')).toBe(true)
+  })
+})

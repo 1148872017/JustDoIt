@@ -1,0 +1,165 @@
+import React, { useEffect, useState } from 'react'
+import { useApp } from './data/store'
+import type { DayPlan, Session, Weekday } from './domain/types'
+import { createSession } from './domain/session'
+import { weekKeyOf } from './domain/week'
+import { TodayPage } from './ui/pages/TodayPage'
+import { WeekPage } from './ui/pages/WeekPage'
+import { SettingsPage } from './ui/pages/SettingsPage'
+import { PersonalizePage } from './ui/pages/PersonalizePage'
+import { EditorPage } from './ui/pages/EditorPage'
+import { ImportPage } from './ui/pages/ImportPage'
+import { PlansPage } from './ui/pages/PlansPage'
+import { HistoryPage } from './ui/pages/HistoryPage'
+import { TrainPage } from './ui/pages/TrainPage'
+import { Toast } from './ui/components'
+import { setRootBackHandler, initHardwareBack } from './platform/backButton'
+
+type Tab = 'today' | 'week' | 'history' | 'settings'
+type Route =
+  | { name: Tab }
+  | { name: 'editor'; weekday: Weekday }
+  | { name: 'personalize' }
+  | { name: 'plans' }
+  | { name: 'import'; mode?: 'overwrite' | 'new' }
+  | { name: 'train'; session: Session }
+
+const TABS: Array<{ key: Tab; label: string; icon: string }> = [
+  { key: 'today', label: '今日', icon: '◉' },
+  { key: 'week', label: '周计划', icon: '▦' },
+  { key: 'history', label: '历史', icon: '◷' },
+  { key: 'settings', label: '设置', icon: '⚙' },
+]
+
+export default function App() {
+  const { data, ready, toast, saveSession, activeSessionFor, showToast, bgUrl } = useApp()
+  const [stack, setStack] = useState<Route[]>([{ name: 'today' }])
+  const route = stack[stack.length - 1]
+
+  const push = (r: Route) => setStack((s) => [...s, r])
+  const pop = () => setStack((s) => (s.length > 1 ? s.slice(0, -1) : s))
+  const switchTab = (tab: Tab) => setStack([{ name: tab }])
+
+  const startTraining = async (day: DayPlan) => {
+    if (!day.exercises.length) return
+    const wk = weekKeyOf(new Date(), data.settings.weekResetHour)
+    const existing = activeSessionFor(day.id, wk)
+    if (existing) {
+      push({ name: 'train', session: existing })
+      return
+    }
+    const session = createSession(data.plan, day, data.settings, wk)
+    await saveSession(session)
+    push({ name: 'train', session })
+  }
+
+  const exitTraining = () => {
+    setStack([{ name: 'today' }])
+  }
+
+  /* Android 物理返回键：能退栈就退栈，退到底就最小化 */
+  useEffect(() => {
+    void initHardwareBack()
+  }, [])
+
+  useEffect(() => {
+    if (stack.length <= 1) return
+    return setRootBackHandler(() => {
+      setStack((s) => (s.length > 1 ? s.slice(0, -1) : s))
+      return true
+    })
+  }, [stack.length])
+
+  if (!ready) {
+    return (
+      <div className="app">
+        <div className="screen" style={{ display: 'grid', placeItems: 'center' }}>
+          <div style={{ color: 'var(--muted)', fontSize: 13 }}>加载中…</div>
+        </div>
+      </div>
+    )
+  }
+
+  const isTab =
+    route.name === 'today' || route.name === 'week' || route.name === 'history' || route.name === 'settings'
+
+  return (
+    <div
+      id="app-root"
+      className={`app ${route.name === 'train' ? 'in-train' : isTab ? '' : 'no-tab'} ${
+        bgUrl ? 'has-bg' : ''
+      }`}
+    >
+      {route.name === 'today' && (
+        <TodayPage
+          onStart={(day) => void startTraining(day)}
+          onImport={() => push({ name: 'import' })}
+          onSettings={() => switchTab('settings')}
+          onOpenWeek={() => switchTab('week')}
+        />
+      )}
+
+      {route.name === 'week' && (
+        <WeekPage
+          onOpenDay={(weekday) => push({ name: 'editor', weekday })}
+          onImport={() => push({ name: 'import' })}
+        />
+      )}
+
+      {route.name === 'history' && <HistoryPage />}
+
+      {route.name === 'settings' && (
+        <SettingsPage
+          onImport={() => push({ name: 'import' })}
+          onPersonalize={() => push({ name: 'personalize' })}
+          onPlans={() => push({ name: 'plans' })}
+        />
+      )}
+
+      {route.name === 'personalize' && <PersonalizePage onBack={pop} />}
+
+      {route.name === 'plans' && (
+        <PlansPage
+          onBack={pop}
+          onImportNew={() => push({ name: 'import', mode: 'new' })}
+          onEdit={() => setStack([{ name: 'week' }])}
+        />
+      )}
+
+      {route.name === 'editor' && <EditorPage weekday={route.weekday} onBack={pop} />}
+
+      {route.name === 'import' && (
+        <ImportPage
+          initialMode={route.mode}
+          onBack={pop}
+          onDone={() => {
+            setStack([{ name: 'week' }])
+          }}
+        />
+      )}
+
+      {route.name === 'train' && (
+        <div className="screen fullscreen">
+          <TrainPage session={route.session} onExit={exitTraining} />
+        </div>
+      )}
+
+      {isTab && (
+        <nav className="tabbar">
+          {TABS.map((t) => (
+            <button
+              key={t.key}
+              className={route.name === t.key ? 'active' : ''}
+              onClick={() => switchTab(t.key)}
+            >
+              <span className="ico">{t.icon}</span>
+              {t.label}
+            </button>
+          ))}
+        </nav>
+      )}
+
+      <Toast message={toast} />
+    </div>
+  )
+}

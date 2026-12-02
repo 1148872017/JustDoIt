@@ -1,0 +1,17 @@
+node_modules
+dist
+.tmp
+*.local
+.DS_Store
+
+# Android
+android/.gradle
+android/build
+android/app/build
+android/local.properties
+android/app/src/main/assets/public
+android/app/src/main/assets/capacitor.config.json
+
+# 构建产物
+*.apk
+*.log

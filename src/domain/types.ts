@@ -1,0 +1,216 @@
+import { uid } from './id'
+
+/**
+ * 领域模型 —— 与规划方案 v0.7 第 3 节一一对应。
+ * 纯类型 + 纯函数，不依赖任何 UI / 存储实现，方便单测与将来复用。
+ */
+
+export type Tag = '热身' | '训练' | '拉伸'
+export type Metric = 'reps' | 'duration'
+export type Weekday = 1 | 2 | 3 | 4 | 5 | 6 | 7
+export type SourceType = 'excel' | 'markdown' | 'manual'
+export type SetStatus = 'pending' | 'done' | 'skipped'
+
+export const TAGS: Tag[] = ['热身', '训练', '拉伸']
+
+export const TAG_META: Record<Tag, { color: string; bg: string; emoji: string }> = {
+  热身: { color: '#ffc53d', bg: 'rgba(255,197,61,.12)', emoji: '🔥' },
+  训练: { color: '#ff8a3d', bg: 'rgba(255,138,61,.12)', emoji: '💪' },
+  拉伸: { color: '#4ade80', bg: 'rgba(74,222,128,.12)', emoji: '🧘' },
+}
+
+export const WEEKDAY_LABEL: Record<Weekday, string> = {
+  1: '周一',
+  2: '周二',
+  3: '周三',
+  4: '周四',
+  5: '周五',
+  6: '周六',
+  7: '周日',
+}
+
+export interface Substitute {
+  label: string
+  name: string
+  metric: Metric
+  value: number
+  unitLabel: string
+  sets: number
+  restSec: number
+  rawText: string
+}
+
+export interface Exercise {
+  id: string
+  order: number
+  name: string
+  tag: Tag
+  /** 原文，永久保留，UI 优先显示 */
+  rawScheme: string
+  metric: Metric
+  value: number
+  unitLabel: string
+  sets: number
+  perSide: boolean
+  restSec: number
+  restSecRaw: string
+  restNeedsConfirm: boolean
+  leadInSec: number
+  cues: string
+  substitutes: Substitute[]
+  /** 需要用户确认的字段名（导入预览里标红） */
+  needsConfirm: string[]
+}
+
+export interface DayPlan {
+  id: string
+  weekday: Weekday
+  isRestDay: boolean
+  title: string
+  exercises: Exercise[]
+}
+
+export interface Plan {
+  id: string
+  name: string
+  sourceType: SourceType
+  importedAt: number
+  isActive: boolean
+  days: DayPlan[]
+}
+
+export interface Settings {
+  /** 动作到点持续震动，默认关 */
+  vibrateOnTimeUp: boolean
+  /** 动作间过渡休息 0/30/60/90 */
+  transitionRestSec: number
+  /** 准备倒计时 0/3/5 */
+  leadInSec: number
+  /** 提示音，默认关 */
+  soundOn: boolean
+  /** 每周进度重置时刻（0–23 点整），默认 6 = 周一 06:00 */
+  weekResetHour: number
+  /** 个性化外观 */
+  personalization: Personalization
+}
+
+/** 个性化：主题 / 底图 / 透明度 / 训练 GIF（v0.8 新增） */
+export interface Personalization {
+  /** 预设主题 id，custom 表示只用自定义主色 */
+  themeId: string
+  /** 主色 hex */
+  accent: string
+  /** 底色 hex */
+  bgColor: string
+  /** 背景底图不透明度 0-100 */
+  bgOpacity: number
+  /** 背景底图模糊 0-24px */
+  bgBlur: number
+  /** 卡片/面板不透明度 30-100 */
+  surfaceOpacity: number
+  /** 主按钮不透明度 40-100 */
+  buttonOpacity: number
+  /** 训练页启用 GIF 背景 */
+  gifMode: boolean
+  /** GIF 不透明度 30-100 */
+  gifOpacity: number
+}
+
+export const DEFAULT_PERSONALIZATION: Personalization = {
+  themeId: 'lava',
+  accent: '#ff6a2b',
+  bgColor: '#0b0b0d',
+  bgOpacity: 35,
+  bgBlur: 0,
+  surfaceOpacity: 100,
+  buttonOpacity: 100,
+  gifMode: false,
+  gifOpacity: 100,
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  vibrateOnTimeUp: false,
+  transitionRestSec: 60,
+  leadInSec: 3,
+  soundOn: false,
+  weekResetHour: 6,
+  personalization: DEFAULT_PERSONALIZATION,
+}
+
+/** 训练会话开始时锁定的计划快照（见 3. 数据模型 / 6.5.3） */
+export interface SessionSnapshot {
+  planId: string
+  planName: string
+  dayTitle: string
+  weekday: Weekday
+  exercises: Array<{
+    exerciseId: string
+    name: string
+    tag: Tag
+    metric: Metric
+    value: number
+    unitLabel: string
+    sets: number
+    restSec: number
+    leadInSec: number
+    perSide: boolean
+    rawScheme: string
+    cues: string
+    substitutes: Substitute[]
+  }>
+}
+
+export interface SetRecord {
+  id: string
+  sessionId: string
+  exerciseId: string
+  setIndex: number
+  status: SetStatus
+  startedAt: number | null
+  completedAt: number | null
+  plannedDurationSec: number | null
+  extraSec: number
+  usedSubstitute: string | null
+}
+
+export type SessionStatus = 'active' | 'finished' | 'abandoned'
+
+export interface Session {
+  id: string
+  planId: string
+  dayPlanId: string
+  weekKey: string
+  startedAt: number
+  endedAt: number | null
+  status: SessionStatus
+  transitionRestSec: number
+  snapshot: SessionSnapshot
+  records: SetRecord[]
+  /** 运行时状态（用于中断恢复，见 5.5） */
+  runtime: unknown | null
+}
+
+export interface PlanBackup {
+  id: string
+  planSnapshot: Plan
+  planName: string
+  backedUpAt: number
+  reason: string
+}
+
+export function emptyPlan(name = '未命名方案'): Plan {
+  return {
+    id: uid('plan'),
+    name,
+    sourceType: 'manual',
+    importedAt: Date.now(),
+    isActive: true,
+    days: ([1, 2, 3, 4, 5, 6, 7] as Weekday[]).map((w) => ({
+      id: uid('day'),
+      weekday: w,
+      isRestDay: true,
+      title: '休息日',
+      exercises: [],
+    })),
+  }
+}

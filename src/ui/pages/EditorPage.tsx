@@ -1,0 +1,351 @@
+import React, { useEffect, useMemo, useState } from 'react'
+import { useApp } from '../../data/store'
+import type { Exercise, Plan, Substitute, Tag, Weekday } from '../../domain/types'
+import { TAGS, TAG_META, WEEKDAY_LABEL } from '../../domain/types'
+import { parseRest, parseScheme } from '../../domain/scheme'
+import { buildExercise, uid } from '../../import/raw'
+import { BackFab } from '../components'
+
+const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T
+
+export function EditorPage({ weekday, onBack }: { weekday: Weekday; onBack: () => void }) {
+  const { data, savePlan, showToast } = useApp()
+  const [selDay, setSelDay] = useState<Weekday>(weekday)
+  const [openId, setOpenId] = useState<string | null>(null)
+
+  const day = useMemo(() => data.plan.days.find((d) => d.weekday === selDay), [data.plan, selDay])
+  const [titleDraft, setTitleDraft] = useState(day?.title ?? '')
+
+  useEffect(() => {
+    setTitleDraft(day?.title ?? '')
+    setOpenId(null)
+  }, [selDay, day?.title])
+
+  const mutate = (fn: (plan: Plan) => void) => {
+    const next = clone(data.plan)
+    fn(next)
+    void savePlan(next)
+  }
+
+  const updateExercise = (id: string, patch: Partial<Exercise> & { scheme?: string }) => {
+    const { scheme, ...rest } = patch
+    mutate((plan) => {
+      const d = plan.days.find((x) => x.weekday === selDay)
+      const ex = d?.exercises.find((e) => e.id === id)
+      if (!ex) return
+      Object.assign(ex, rest)
+      if (scheme !== undefined) {
+        const p = parseScheme(scheme)
+        ex.rawScheme = scheme
+        ex.metric = p.metric
+        ex.value = p.value
+        ex.unitLabel = p.unitLabel
+        ex.sets = Math.max(1, p.sets)
+        ex.perSide = p.perSide
+        ex.needsConfirm = []
+      }
+      if (patch.restSec !== undefined) {
+        const r = parseRest(patch.restSec)
+        ex.restSec = r.restSec
+        ex.restSecRaw = String(patch.restSec)
+        ex.restNeedsConfirm = false
+      }
+    })
+  }
+
+  const move = (id: string, dir: -1 | 1) => {
+    mutate((plan) => {
+      const d = plan.days.find((x) => x.weekday === selDay)
+      if (!d) return
+      const idx = d.exercises.findIndex((e) => e.id === id)
+      const target = idx + dir
+      if (idx < 0 || target < 0 || target >= d.exercises.length) return
+      const [item] = d.exercises.splice(idx, 1)
+      d.exercises.splice(target, 0, item)
+      d.exercises.forEach((e, i) => (e.order = i))
+    })
+  }
+
+  const remove = (id: string) => {
+    mutate((plan) => {
+      const d = plan.days.find((x) => x.weekday === selDay)
+      if (!d) return
+      d.exercises = d.exercises.filter((e) => e.id !== id)
+      d.exercises.forEach((e, i) => (e.order = i))
+      d.isRestDay = d.exercises.length === 0
+    })
+    setOpenId(null)
+  }
+
+  const addExercise = () => {
+    const ex = buildExercise(
+      { name: '新动作', scheme: '10次×3组', rest: '60', cues: '', subs: [], tag: '训练' },
+      day?.exercises.length ?? 0,
+    )
+    mutate((plan) => {
+      const d = plan.days.find((x) => x.weekday === selDay)
+      if (!d) return
+      d.exercises.push(ex)
+      d.isRestDay = false
+    })
+    setOpenId(ex.id)
+  }
+
+  const saveTitle = () => {
+    const t = titleDraft.trim()
+    if (!t || t === day?.title) return
+    mutate((plan) => {
+      const d = plan.days.find((x) => x.weekday === selDay)
+      if (d) d.title = t
+    })
+    showToast('标题已更新')
+  }
+
+  return (
+    <div className="screen">
+      <BackFab onClick={onBack} />
+      <div className="topbar with-fab">
+        <div>
+          <div className="sub">方案编辑</div>
+          <h1>{data.plan.name}</h1>
+        </div>
+      </div>
+
+      <div className="day-tabs">
+        {data.plan.days.map((d) => (
+          <button
+            key={d.id}
+            className={d.weekday === selDay ? 'active' : ''}
+            onClick={() => setSelDay(d.weekday as Weekday)}
+          >
+            {WEEKDAY_LABEL[d.weekday as Weekday]}
+          </button>
+        ))}
+      </div>
+
+      <div style={{ marginBottom: 14 }}>
+        <label style={{ fontSize: 11.5, color: 'var(--muted-2)', display: 'block', marginBottom: 5 }}>
+          当日标题
+        </label>
+        <input value={titleDraft} onChange={(e) => setTitleDraft(e.target.value)} onBlur={saveTitle} />
+      </div>
+
+      {day && day.exercises.length === 0 && (
+        <div className="empty" style={{ padding: '34px 10px' }}>
+          <div className="big">🛌</div>
+          <p>这天还没有动作，视作休息日。</p>
+        </div>
+      )}
+
+      {day?.exercises.map((ex, idx) => {
+        const open = openId === ex.id
+        return (
+          <div className="ex-item" key={ex.id}>
+            <div className="head" onClick={() => setOpenId(open ? null : ex.id)}>
+              <span style={{ color: TAG_META[ex.tag].color, fontSize: 13, flex: 'none' }}>
+                {TAG_META[ex.tag].emoji}
+              </span>
+              <span className="name">{ex.name}</span>
+              <div className="ops" onClick={(e) => e.stopPropagation()}>
+                <button onClick={() => move(ex.id, -1)} disabled={idx === 0} aria-label="上移">
+                  ↑
+                </button>
+                <button
+                  onClick={() => move(ex.id, 1)}
+                  disabled={idx === day.exercises.length - 1}
+                  aria-label="下移"
+                >
+                  ↓
+                </button>
+              </div>
+            </div>
+
+            {!open && (
+              <div className="scheme">
+                <span>
+                  方案 <b>{ex.rawScheme || '—'}</b>
+                </span>
+                <span>
+                  休息 <b>{ex.restSec}s</b>
+                </span>
+                <span>
+                  {ex.metric === 'duration' ? '时长型' : '次数型'} · <b>{ex.sets}</b> 组
+                </span>
+                {ex.substitutes.length > 0 && <span>替换 {ex.substitutes.length}</span>}
+              </div>
+            )}
+
+            {open && (
+              <div>
+                <div className="ex-edit-grid">
+                  <div className="full">
+                    <label>动作名称</label>
+                    <input
+                      value={ex.name}
+                      onChange={(e) => updateExercise(ex.id, { name: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label>标签</label>
+                    <select
+                      value={ex.tag}
+                      onChange={(e) => updateExercise(ex.id, { tag: e.target.value as Tag })}
+                    >
+                      {TAGS.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label>休息（秒，只填数字）</label>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      value={ex.restSec}
+                      onChange={(e) => updateExercise(ex.id, { restSec: Number(e.target.value) })}
+                    />
+                  </div>
+                  <div className="full">
+                    <label>方案（如 15次×4组 / 保持35秒×2组）</label>
+                    <input
+                      value={ex.rawScheme}
+                      onChange={(e) => updateExercise(ex.id, { scheme: e.target.value })}
+                    />
+                  </div>
+                  <div className="full">
+                    <label>动作要领</label>
+                    <textarea
+                      rows={3}
+                      value={ex.cues}
+                      onChange={(e) => updateExercise(ex.id, { cues: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ marginTop: 12 }}>
+                  <label style={{ fontSize: 11.5, color: 'var(--muted-2)' }}>
+                    替换方案（{ex.substitutes.length}）
+                  </label>
+                  {ex.substitutes.map((sub, i) => (
+                    <div className="preview-row" key={`${sub.label}-${i}`}>
+                      <span className="n">
+                        <b style={{ color: 'var(--accent)' }}>{sub.label}</b> {sub.name}
+                      </span>
+                      <span className="v">
+                        {sub.metric === 'duration' ? `${sub.value}秒` : `${sub.value}${sub.unitLabel}`} ×{' '}
+                        {sub.sets} 组
+                      </span>
+                      <button
+                        style={{ color: 'var(--muted-2)', fontSize: 12 }}
+                        onClick={() =>
+                          mutate((plan) => {
+                            const d = plan.days.find((x) => x.weekday === selDay)
+                            const target = d?.exercises.find((e) => e.id === ex.id)
+                            if (target) target.substitutes.splice(i, 1)
+                          })
+                        }
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                  <AddSubstitute
+                    onAdd={(sub) =>
+                      mutate((plan) => {
+                        const d = plan.days.find((x) => x.weekday === selDay)
+                        const target = d?.exercises.find((e) => e.id === ex.id)
+                        if (target) target.substitutes.push(sub)
+                      })
+                    }
+                  />
+                </div>
+
+                <div className="btn-row" style={{ marginTop: 12 }}>
+                  <button className="btn ghost" style={{ height: 42 }} onClick={() => setOpenId(null)}>
+                    收起
+                  </button>
+                  <button
+                    className="btn danger"
+                    style={{ height: 42 }}
+                    onClick={() => remove(ex.id)}
+                  >
+                    删除动作
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )
+      })}
+
+      <button className="btn secondary" style={{ marginTop: 8 }} onClick={addExercise}>
+        + 新增动作
+      </button>
+      <div className="hint">小改动手动编辑，大改整周结构请重新导入（会先自动备份）</div>
+    </div>
+  )
+}
+
+function AddSubstitute({ onAdd }: { onAdd: (s: Substitute) => void }) {
+  const [open, setOpen] = useState(false)
+  const [label, setLabel] = useState('居家')
+  const [name, setName] = useState('')
+  const [scheme, setScheme] = useState('')
+
+  if (!open) {
+    return (
+      <button
+        className="btn ghost"
+        style={{ height: 38, fontSize: 13, marginTop: 8 }}
+        onClick={() => setOpen(true)}
+      >
+        + 添加替换方案
+      </button>
+    )
+  }
+
+  const submit = () => {
+    if (!name.trim()) return
+    const p = parseScheme(scheme || '10次×3组')
+    onAdd({
+      label: label.trim() || '替换',
+      name: name.trim(),
+      metric: p.metric,
+      value: p.value,
+      unitLabel: p.unitLabel,
+      sets: Math.max(1, p.sets),
+      restSec: 60,
+      rawText: `${label}：${name} ${scheme}`,
+    })
+    setName('')
+    setScheme('')
+    setOpen(false)
+  }
+
+  return (
+    <div className="ex-edit-grid" style={{ marginTop: 8 }}>
+      <div>
+        <label>标签</label>
+        <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="居家/出门" />
+      </div>
+      <div>
+        <label>方案</label>
+        <input value={scheme} onChange={(e) => setScheme(e.target.value)} placeholder="15次×3组" />
+      </div>
+      <div className="full">
+        <label>动作名</label>
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="跪姿宽距俯卧撑" />
+      </div>
+      <div className="full btn-row">
+        <button className="btn ghost" style={{ height: 38 }} onClick={() => setOpen(false)}>
+          取消
+        </button>
+        <button className="btn secondary" style={{ height: 38 }} onClick={submit}>
+          添加
+        </button>
+      </div>
+    </div>
+  )
+}

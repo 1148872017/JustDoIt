@@ -1,0 +1,124 @@
+import React from 'react'
+import { Ring, TagChip } from '../../ui/components'
+import { useApp } from '../../data/store'
+import type { DayPlan } from '../../domain/types'
+import { TAG_META, WEEKDAY_LABEL } from '../../domain/types'
+import { formatDateCN, weekKeyOf, trainingWeekdayOf } from '../../domain/week'
+import { latestSessionFor, progressOfSession, tagDistribution, totalSetsOfDay } from '../../domain/progress'
+
+export function TodayPage({
+  onStart,
+  onImport,
+  onSettings,
+  onOpenWeek,
+}: {
+  onStart: (day: DayPlan) => void
+  onImport: () => void
+  onSettings: () => void
+  onOpenWeek: () => void
+}) {
+  const { data } = useApp()
+  const now = new Date()
+  const resetHour = data.settings.weekResetHour
+  const weekday = trainingWeekdayOf(now, resetHour)
+  const weekKey = weekKeyOf(now, resetHour)
+  const day = data.plan.days.find((d) => d.weekday === weekday)
+
+  const session = day ? latestSessionFor(data.sessions, day.id, weekKey) : undefined
+  const progress = progressOfSession(session)
+  const total = day ? totalSetsOfDay(day) : 0
+  const dist = tagDistribution(day)
+  const hasAnyExercise = data.plan.days.some((d) => d.exercises.length > 0)
+
+  const percent = progress.totalSets > 0 ? progress.percent : 0
+
+  return (
+    <div className="screen with-tabbar col">
+      <div className="topbar">
+        <div>
+          <div className="sub">
+            {WEEKDAY_LABEL[weekday as 1]} · {formatDateCN(now)}
+          </div>
+          <h1>{day?.title || WEEKDAY_LABEL[weekday as 1]}</h1>
+        </div>
+        <button className="icon-btn" onClick={onSettings} aria-label="设置">
+          ⚙
+        </button>
+      </div>
+
+      {!hasAnyExercise ? (
+        <div className="empty">
+          <div className="big">📋</div>
+          <p>
+            还没有训练计划。
+            <br />
+            导入你的表格，或先载入一份示例看看流程。
+          </p>
+          <button className="btn primary" onClick={onImport}>
+            导入训练计划
+          </button>
+          <div style={{ height: 10 }} />
+          <button className="btn ghost" onClick={onOpenWeek}>
+            查看周计划
+          </button>
+        </div>
+      ) : !day || day.exercises.length === 0 ? (
+        <>
+          <div className="today-hero" style={{ marginTop: 40 }}>
+            <div style={{ fontSize: 46 }}>🛌</div>
+            <div className="today-percent" style={{ fontSize: 26, marginTop: 8 }}>
+              今天是休息日
+            </div>
+            <div className="today-sets">恢复也是训练的一部分</div>
+          </div>
+          <div className="today-footer">
+            <button className="btn ghost" onClick={onOpenWeek}>
+              去周计划看看
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="today-hero">
+            <Ring ratio={progress.ratio} size={196} stroke={11} glow={percent === 100}>
+              <div className="today-percent" style={{ color: percent === 100 ? 'var(--green)' : undefined }}>
+                {percent}%
+              </div>
+              <div className="today-sets">
+                {progress.doneSets} / {progress.totalSets || total} 组
+              </div>
+            </Ring>
+          </div>
+
+          <div className="today-tags">
+            {(Object.keys(TAG_META) as Array<keyof typeof TAG_META>).map((tag) =>
+              dist[tag] > 0 ? <TagChip key={tag} tag={tag} count={dist[tag]} /> : null,
+            )}
+          </div>
+
+          <div className="today-footer">
+            {progress.finished && progress.totalSets > 0 ? (
+              <>
+                <button className="btn secondary" onClick={() => onStart(day)}>
+                  再练一次
+                </button>
+                <div className="hint">
+                  {progress.full ? '本周这天已 100% 完成 🎉' : `已处理 ${progress.totalSets} 组 · 完成率 ${percent}%`}
+                </div>
+              </>
+            ) : (
+              <>
+                <button className="btn primary" onClick={() => onStart(day)}>
+                  {session ? '继续训练' : '开始训练'}
+                </button>
+                <div className="hint">
+                  {day.exercises.length} 个动作 · 共 {total} 组
+                </div>
+              </>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}

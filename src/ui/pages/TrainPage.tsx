@@ -1,0 +1,645 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { Session, Tag } from '../../domain/types'
+import { TAG_META } from '../../domain/types'
+import {
+  adjustRest,
+  begin,
+  cancelLeadIn,
+  closeAlarm,
+  completeSet,
+  createTrainState,
+  currentExercise,
+  doneSets,
+  formatClock,
+  isTimingPaused,
+  pauseTiming,
+  plus15,
+  remainingMs,
+  restorePhase,
+  resumeTiming,
+  skipExercise,
+  skipRest,
+  skipSet,
+  skippedSets,
+  switchSubstitute,
+  tick,
+  timingRemainingMs,
+  toRecords,
+  totalSets,
+  type TrainState,
+} from '../../domain/machine'
+import { Ring, TagChip, Modal, Overlay } from '../../ui/components'
+import { useApp } from '../../data/store'
+import { haptics, keepAwake, beep } from '../../platform/native'
+import { pushBackHandler } from '../../platform/backButton'
+
+const DONE_GUARD_MS = 300
+
+export function TrainPage({ session, onExit }: { session: Session; onExit: (finished: boolean) => void }) {
+  const { data, saveSession, showToast, gifUrl } = useApp()
+  const settings = data.settings
+  const gifMode = settings.personalization.gifMode && !!gifUrl
+
+  const [state, setState] = useState<TrainState>(() => {
+    const hasProgress = session.records.some((r) => r.status !== 'pending')
+    const base = createTrainState(session.snapshot, {
+      weekKey: session.weekKey,
+      transitionRestSec: session.transitionRestSec,
+      vibrateOnTimeUp: settings.vibrateOnTimeUp,
+      soundOn: settings.soundOn,
+      startedAt: session.startedAt,
+      records: hasProgress ? session.records : undefined,
+    })
+    return restorePhase(base, Date.now())
+  })
+
+  const [now, setNow] = useState(() => Date.now())
+  const [cuesOpen, setCuesOpen] = useState(false)
+  const [sheetOpen, setSheetOpen] = useState(false)
+  const [exitConfirm, setExitConfirm] = useState(false)
+  const [skipExConfirm, setSkipExConfirm] = useState(false)
+  const lastDoneAt = useRef(0)
+  const prevPhase = useRef(state.phase)
+  const savedRef = useRef<string>('')
+
+  /* 200ms 心跳：只刷新显示，数值永远由时间戳推导（7.4） */
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const t = Date.now()
+      setNow(t)
+      setState((s) => tick(s, t))
+    }, 200)
+    return () => window.clearInterval(id)
+  }, [])
+
+  /* 物理返回键：先关浮层，再弹退出确认，绝不直接退出 */
+  useEffect(() => {
+    return pushBackHandler(() => {
+      if (sheetOpen) {
+        setSheetOpen(false)
+        return true
+      }
+      if (skipExConfirm) {
+        setSkipExConfirm(false)
+        return true
+      }
+      if (exitConfirm) {
+        setExitConfirm(false)
+        return true
+      }
+      haptics.stop()
+      setExitConfirm(true)
+      return true
+    })
+  }, [sheetOpen, skipExConfirm, exitConfirm])
+
+  /* 屏幕常亮 */
+  useEffect(() => {
+    void keepAwake.on()
+    return () => {
+      void keepAwake.off()
+    }
+  }, [])
+
+  /* 提示：动作到点 / 休息到点 / 完成 */
+  useEffect(() => {
+    const prev = prevPhase.current
+    prevPhase.current = state.phase
+
+    if (prev === 'SET_TIMEUP' && state.phase !== 'SET_TIMEUP') haptics.stop()
+
+    if (state.phase === 'SET_TIMEUP') {
+      if (settings.vibrateOnTimeUp) haptics.startContinuous()
+      if (settings.soundOn) beep(3)
+    }
+    if (state.phase === 'REST_ALARM') {
+      haptics.alarmPattern()
+      if (settings.soundOn) beep(2)
+    }
+    if (state.phase === 'SESSION_DONE' && prev !== 'SESSION_DONE') {
+      haptics.stop()
+      haptics.tap(80)
+    }
+  }, [state.phase, settings.vibrateOnTimeUp, settings.soundOn])
+
+  useEffect(() => () => haptics.stop(), [])
+
+  /* 持久化：状态变化就写回，保证中断可恢复（5.5） */
+  useEffect(() => {
+    const finished = state.phase === 'SESSION_DONE'
+    const records = toRecords(state, session.id)
+    const sig = JSON.stringify({
+      p: state.phase,
+      e: state.exIndex,
+      s: state.setIndex,
+      r: records.map((r) => `${r.status}${r.extraSec}`),
+      f: finished,
+    })
+    if (sig === savedRef.current) return
+    savedRef.current = sig
+
+    const next: Session = {
+      ...session,
+      status: finished ? 'finished' : 'active',
+      endedAt: finished ? state.endedAt ?? Date.now() : null,
+      records,
+      runtime: {
+        phase: state.phase,
+        exIndex: state.exIndex,
+        setIndex: state.setIndex,
+        leadInEndAt: state.leadInEndAt,
+        timingEndAt: state.timingEndAt,
+        timingTotalMs: state.timingTotalMs,
+        timingPausedAt: state.timingPausedAt,
+        pausedRemainingMs: state.pausedRemainingMs,
+        restEndAt: state.restEndAt,
+        restTotalMs: state.restTotalMs,
+        restKind: state.restKind,
+        endedAt: state.endedAt,
+      },
+    }
+    void saveSession(next)
+  }, [state, session, saveSession])
+
+  const ex = currentExercise(state)
+  const total = totalSets(state)
+  const done = doneSets(state)
+  const skipped = skippedSets(state)
+  const processed = done + skipped
+  const percent = total ? Math.round((done / total) * 100) : 0
+
+  const doneInEx = ex ? ex.setStatus.filter((s) => s === 'done').length : 0
+  const skipInEx = ex ? ex.setStatus.filter((s) => s === 'skipped').length : 0
+
+  const timingRemaining = timingRemainingMs(state, now)
+  const paused = isTimingPaused(state)
+  const timingRatio = state.timingTotalMs ? 1 - timingRemaining / state.timingTotalMs : 0
+  const restRemaining = remainingMs(state.restEndAt, now)
+  const restRatio = state.restTotalMs ? 1 - restRemaining / state.restTotalMs : 0
+  const leadRemaining = remainingMs(state.leadInEndAt, now)
+  const leadNumber = state.leadInEndAt ? Math.max(1, Math.ceil(leadRemaining / 1000)) : 1
+
+  const onBegin = useCallback(() => {
+    haptics.tap(20)
+    setState((s) => begin(s, Date.now()))
+  }, [])
+
+  const onComplete = useCallback(() => {
+    const t = Date.now()
+    if (t - lastDoneAt.current < DONE_GUARD_MS) return
+    lastDoneAt.current = t
+    haptics.stop()
+    haptics.tap(40)
+    setState((s) => completeSet(s, t))
+  }, [])
+
+  const onSkipSet = useCallback(() => {
+    haptics.stop()
+    setState((s) => skipSet(s, Date.now()))
+    showToast('已跳过本组')
+  }, [showToast])
+
+  const onSkipExercise = useCallback(() => {
+    haptics.stop()
+    setState((s) => skipExercise(s, Date.now()))
+    setSkipExConfirm(false)
+    showToast('已跳过整个动作')
+  }, [showToast])
+
+  const onPlus15 = useCallback(() => {
+    haptics.stop()
+    setState((s) => plus15(s, Date.now()))
+  }, [])
+
+  const onTogglePause = useCallback(() => {
+    haptics.tap(25)
+    setState((s) => (isTimingPaused(s) ? resumeTiming(s, Date.now()) : pauseTiming(s, Date.now())))
+  }, [])
+
+  const onSwitchSub = (label: string | null) => {
+    const res = switchSubstitute(state, label, Date.now())
+    setState(res.state)
+    setSheetOpen(false)
+    if (res.message) showToast(res.message)
+  }
+
+  const requestExit = () => {
+    haptics.stop()
+    setExitConfirm(true)
+  }
+
+  const confirmExit = () => {
+    haptics.stop()
+    setExitConfirm(false)
+    onExit(false)
+  }
+
+  /* 浮层统一挂在最外层：阶段切换（比如休息到点）时弹窗不会被卸载 */
+  const overlays = (
+    <>
+      {sheetOpen && ex && (
+        <Overlay>
+          <div className="sheet-mask" onClick={() => setSheetOpen(false)}>
+            <div className="sheet" onClick={(e) => e.stopPropagation()}>
+              <h3>替换动作</h3>
+              <div className="desc">已完成组保留原记录，剩余组按替换动作执行</div>
+              {ex.substitutes.map((sub) => (
+                <button
+                  key={sub.label}
+                  className={`sheet-item ${ex.usedSubstitute === sub.label ? 'active' : ''}`}
+                  onClick={() => onSwitchSub(sub.label)}
+                >
+                  <div>
+                    <div className="l">{sub.name}</div>
+                    <div className="r">
+                      {sub.label} · {sub.metric === 'duration' ? `${sub.value}秒` : `${sub.value}${sub.unitLabel}`} ×{' '}
+                      {sub.sets} 组
+                    </div>
+                  </div>
+                  <span style={{ color: 'var(--muted-2)' }}>›</span>
+                </button>
+              ))}
+              {ex.usedSubstitute && (
+                <button className="sheet-item" onClick={() => onSwitchSub(null)}>
+                  <div>
+                    <div className="l">还原原动作</div>
+                    <div className="r">{ex.origin.name}</div>
+                  </div>
+                </button>
+              )}
+              <button className="btn ghost" style={{ marginTop: 8 }} onClick={() => setSheetOpen(false)}>
+                取消
+              </button>
+            </div>
+          </div>
+        </Overlay>
+      )}
+
+      <Modal open={exitConfirm} title="退出训练？" onClose={() => setExitConfirm(false)}>
+        <div className="body">退出后本次进度会保留，下次可以继续。</div>
+        <div className="modal-actions">
+          <button className="btn secondary" onClick={() => setExitConfirm(false)}>
+            继续训练
+          </button>
+          <button className="btn primary" onClick={confirmExit}>
+            退出
+          </button>
+        </div>
+      </Modal>
+
+      <Modal
+        open={skipExConfirm && !!ex}
+        title={`跳过「${ex?.name ?? ''}」？`}
+        onClose={() => setSkipExConfirm(false)}
+      >
+        <div className="body">
+          剩余 {ex ? ex.sets - state.setIndex : 0} 组将标记为跳过，不计入完成率。
+        </div>
+        <div className="modal-actions">
+          <button className="btn secondary" onClick={() => setSkipExConfirm(false)}>
+            取消
+          </button>
+          <button className="btn primary" onClick={onSkipExercise}>
+            确认跳过
+          </button>
+        </div>
+      </Modal>
+    </>
+  )
+
+  /* ------------------------------- 结果页 ------------------------------- */
+
+  if (state.phase === 'SESSION_DONE') {
+    const minutes = Math.max(1, Math.round(((state.endedAt ?? Date.now()) - state.startedAt) / 60000))
+    const extra = state.exercises.reduce((n, e) => n + e.setExtra.reduce((a, b) => a + b, 0), 0)
+    return (
+      <div className="train">
+        <div className="result">
+          <div className={`percent ${percent === 100 ? 'full' : ''}`}>{percent}%</div>
+          <div className="title">{percent === 100 ? '全部完成 🎉' : done === 0 ? '本次未完成任何组' : '训练已结束'}</div>
+          <div className="meta">
+            {done} / {total} 组{skipped > 0 ? ` · 跳过 ${skipped} 组` : ''} · 用时约 {minutes} 分钟
+          </div>
+          <div className="result-stats">
+            <div className="stat">
+              <b>{done}</b>
+              <span>完成组</span>
+            </div>
+            <div className="stat">
+              <b>{skipped}</b>
+              <span>跳过组</span>
+            </div>
+            <div className="stat">
+              <b>{minutes}</b>
+              <span>分钟</span>
+            </div>
+            {extra > 0 && (
+              <div className="stat">
+                <b>+{extra}s</b>
+                <span>加时</span>
+              </div>
+            )}
+          </div>
+        </div>
+        <button className="btn primary" onClick={() => onExit(true)}>
+          返回今日
+        </button>
+        {overlays}
+      </div>
+    )
+  }
+
+  const header =
+    state.phase !== 'SET_LEADIN' && state.phase !== 'SET_TIMEUP' ? (
+      <>
+        <div className="train-head">
+          <button className="icon-btn" onClick={() => setSheetOpen(true)} aria-label="替换动作">
+            ⇄
+          </button>
+          <div className="count">
+            {processed} / {total} 组
+          </div>
+          <button className="icon-btn" onClick={requestExit} aria-label="退出">
+            ←
+          </button>
+        </div>
+        <div className="progressbar">
+          <i style={{ width: `${total ? (processed / total) * 100 : 0}%` }} />
+        </div>
+      </>
+    ) : null
+
+  /* ------------------------------- 准备倒计时 ------------------------------- */
+
+  if (state.phase === 'SET_LEADIN' && ex) {
+    const go = state.leadInGoAt !== null
+    return (
+      <div className="train">
+        <div className="leadin">
+          <div className="lead-name">{ex.name}</div>
+          <div className="lead-set">
+            第 {state.setIndex + 1} / {ex.sets} 组 · 目标 {ex.value}
+            {ex.metric === 'duration' ? '秒' : ex.unitLabel}
+            {ex.perSide ? '（每侧）' : ''}
+          </div>
+          {go ? (
+            <div className="go pop-in">开始</div>
+          ) : (
+            <>
+              <div className="num" key={leadNumber}>
+                {leadNumber}
+              </div>
+              <div className="caption">准 备</div>
+            </>
+          )}
+        </div>
+        <button className="btn ghost" onClick={() => setState((s) => cancelLeadIn(s))}>
+          取 消
+        </button>
+        {overlays}
+      </div>
+    )
+  }
+
+  /* ------------------------------- 时间到 ------------------------------- */
+
+  if (state.phase === 'SET_TIMEUP' && ex) {
+    return (
+      <div className="train timeup">
+        <div className="timeup-wrap">
+          <div className="clock">⏰</div>
+          <div className="title">时 间 到</div>
+          <div className="sub">
+            {ex.name} · 第 {state.setIndex + 1} / {ex.sets} 组
+          </div>
+          {settings.vibrateOnTimeUp && <div className="vibrating">持续震动中</div>}
+        </div>
+        <div className="train-actions">
+          <button className="btn secondary" onClick={onPlus15}>
+            +15s 继续
+          </button>
+          <button className="btn primary" onClick={onComplete}>
+            完 成
+          </button>
+        </div>
+        {overlays}
+      </div>
+    )
+  }
+
+  /* ------------------------------- 休息 ------------------------------- */
+
+  if ((state.phase === 'REST' || state.phase === 'TRANSITION_REST') && ex) {
+    const isTransition = state.phase === 'TRANSITION_REST'
+    return (
+      <div className="train">
+        {header}
+        <div className="rest-wrap">
+          <div className="label">{isTransition ? '动作间过渡' : '组间休息'}</div>
+          <Ring ratio={restRatio} size={232} stroke={12}>
+            <div className="rest-clock">{formatClock(restRemaining)}</div>
+          </Ring>
+          <div className="rest-next">
+            {isTransition
+              ? `下一动作：${ex.name}`
+              : `下一组：第 ${state.setIndex + 1} / ${ex.sets} 组`}
+          </div>
+          <div className="rest-adjust">
+            <button onClick={() => setState((s) => adjustRest(s, -30, Date.now()))}>−30s</button>
+            <button onClick={() => setState((s) => adjustRest(s, 30, Date.now()))}>+30s</button>
+          </div>
+        </div>
+        <button className="btn primary" onClick={() => setState((s) => skipRest(s, Date.now()))}>
+          跳过休息
+        </button>
+        {overlays}
+      </div>
+    )
+  }
+
+  /* ------------------------------- 休息结束 ------------------------------- */
+
+  if (state.phase === 'REST_ALARM' && ex) {
+    return (
+      <div className="train">
+        <div className="alarm-wrap">
+          <div style={{ fontSize: 46 }}>🔔</div>
+          <div className="big">休息结束</div>
+          <div className="sub">
+            {ex.name} · 第 {state.setIndex + 1} / {ex.sets} 组
+          </div>
+        </div>
+        <button className="btn primary" onClick={() => setState((s) => closeAlarm(s, Date.now()))}>
+          开始下一组
+        </button>
+        {overlays}
+      </div>
+    )
+  }
+
+  /* ------------------------------- 就绪 / 进行中 / 计时 ------------------------------- */
+
+  if (!ex) {
+    return (
+      <div className="train">
+        <div className="empty">
+          <p>这次训练没有可执行的动作。</p>
+          <button className="btn secondary" onClick={() => onExit(false)}>
+            返回
+          </button>
+        </div>
+        {overlays}
+      </div>
+    )
+  }
+
+  const isTiming = state.phase === 'SET_TIMING'
+  const isActive = state.phase === 'SET_ACTIVE'
+  const unit = ex.metric === 'duration' ? '秒' : ex.unitLabel || '次'
+  const extraForSet = ex.setExtra[state.setIndex] || 0
+
+  const cuesBlock = ex.cues ? (
+    <>
+      <div
+        className={`cues ${cuesOpen ? '' : 'collapsed'}`}
+        onClick={() => setCuesOpen((v) => !v)}
+        style={{ marginTop: 10 }}
+      >
+        {ex.cues}
+      </div>
+      <div className="cues-toggle" onClick={() => setCuesOpen((v) => !v)}>
+        {cuesOpen ? '收起 ▲' : '要领 ▼'}
+      </div>
+    </>
+  ) : null
+
+  const actions = (
+    <div className="train-actions">
+      {isTiming && (
+        <button className={`pause-pill ${paused ? 'on' : ''}`} onClick={onTogglePause}>
+          {paused ? '▶  继续' : '❚❚  暂停'}
+        </button>
+      )}
+      {state.phase === 'SET_READY' ? (
+        <button className="btn primary" onClick={onBegin}>
+          开 始
+        </button>
+      ) : (
+        <button className="btn primary" onClick={onComplete}>
+          完 成
+        </button>
+      )}
+      <div className="btn-row">
+        <button className="btn ghost" onClick={onSkipSet}>
+          跳过本组
+        </button>
+        <button className="btn ghost" onClick={() => setSkipExConfirm(true)}>
+          跳过动作
+        </button>
+      </div>
+    </div>
+  )
+
+  return (
+    <div className="train">
+      {header}
+      <div className="train-body">
+        {gifMode ? (
+          <>
+            <div className="gif-top">
+              <div className="gif-tagrow">
+                <TagChip tag={ex.tag as Tag} />
+                {ex.substitutes.length > 0 && (
+                  <button className="pill" onClick={() => setSheetOpen(true)}>
+                    ⇄ 替换
+                  </button>
+                )}
+              </div>
+
+              <h2 className="ex-name gif">{ex.name}</h2>
+
+              <div className="ex-sub gif-sub">
+                已完成 {doneInEx} 组 · 跳过 {skipInEx} 组
+              </div>
+
+              <div className="hud-set">第 {state.setIndex + 1} / {ex.sets} 组</div>
+
+              {isTiming ? (
+                <>
+                  <div className={`hud-clock ${paused ? 'paused' : ''}`}>{formatClock(timingRemaining)}</div>
+                  <div className="hud-target">{paused ? '已暂停' : `目标 ${ex.value} 秒`}</div>
+                </>
+              ) : (
+                <>
+                  <div className="hud-clock">
+                    {ex.value}
+                    <span>{unit}</span>
+                  </div>
+                  <div className="hud-target">{isActive ? '进行中' : ex.perSide ? '每侧' : '目标'}</div>
+                </>
+              )}
+            </div>
+
+            <div
+              className="gif-stage"
+              style={{ opacity: Math.max(0.3, Math.min(1, settings.personalization.gifOpacity / 100)) }}
+            >
+              <img src={gifUrl as string} alt="" />
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="ex-top">
+              <TagChip tag={ex.tag as Tag} />
+              {ex.substitutes.length > 0 && (
+                <button className="pill" onClick={() => setSheetOpen(true)}>
+                  ⇄ 替换
+                </button>
+              )}
+            </div>
+
+            <div>
+              <h2 className="ex-name">{ex.name}</h2>
+              <div className="ex-set">
+                第 {state.setIndex + 1} / {ex.sets} 组
+              </div>
+              <div className="ex-sub">
+                已完成 {doneInEx} 组 · 跳过 {skipInEx} 组
+                {extraForSet > 0 && <span style={{ color: 'var(--accent)' }}> · 已加时 {extraForSet}s</span>}
+              </div>
+            </div>
+
+            <div className="ex-center">
+              {isTiming ? (
+                <Ring ratio={timingRatio} size={252} stroke={13} glow={!paused}>
+                  <div className="rest-clock" style={{ fontSize: 52 }}>
+                    {formatClock(timingRemaining)}
+                  </div>
+                  <div className="ex-sub">{paused ? '已暂停' : `${ex.value} 秒`}</div>
+                </Ring>
+              ) : (
+                <>
+                  <div className="ex-target">
+                    <span className="num">{ex.value}</span>
+                    <span className="unit">{unit}</span>
+                  </div>
+                  {ex.perSide && <div className="ex-sub">每侧</div>}
+                  {isActive && (
+                    <div className="ex-sub" style={{ marginTop: 10, letterSpacing: '.2em' }}>
+                      进行中
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </>
+        )}
+
+        {cuesBlock}
+        {actions}
+      </div>
+
+      {overlays}
+    </div>
+  )
+}

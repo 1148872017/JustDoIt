@@ -1,0 +1,308 @@
+import React, { useRef, useState } from 'react'
+import { useApp } from '../../data/store'
+import { Segmented, Toggle, Modal } from '../../ui/components'
+import { buildTemplateMarkdown, buildTemplateWorkbook, downloadBlob } from '../../import/template'
+import { storage } from '../../data/storage'
+import { countExercises } from '../../import/raw'
+import { resetLabel } from '../../domain/week'
+import { parseBackup } from '../../data/transfer'
+
+function fmtTime(ts: number): string {
+  const d = new Date(ts)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+export function SettingsPage({
+  onImport,
+  onPersonalize,
+  onPlans,
+}: {
+  onImport: () => void
+  onPersonalize: () => void
+  onPlans: () => void
+}) {
+  const { data, updateSettings, restoreBackup, refresh, showToast, exportData, importData } = useApp()
+  const s = data.settings
+  const [confirmRestore, setConfirmRestore] = useState<string | null>(null)
+  const [confirmClear, setConfirmClear] = useState(false)
+  const [pending, setPending] = useState<{ text: string; plans: number; sessions: number; exportedAt: string } | null>(null)
+  const importRef = useRef<HTMLInputElement>(null)
+
+  const doRestore = async () => {
+    if (!confirmRestore) return
+    const ok = await restoreBackup(confirmRestore)
+    setConfirmRestore(null)
+    showToast(ok ? '已恢复备份' : '备份不存在')
+  }
+
+  const doClear = async () => {
+    await storage.savePlan({ ...data.plan, days: data.plan.days.map((d) => ({ ...d, exercises: [], isRestDay: true })) })
+    await storage.saveSessions([])
+    await storage.saveBackups([])
+    await refresh()
+    setConfirmClear(false)
+    showToast('已清空训练数据')
+  }
+
+  const exportTemplate = async (kind: 'xlsx' | 'md') => {
+    if (kind === 'xlsx') {
+      downloadBlob(
+        await buildTemplateWorkbook(),
+        '训练计划导入模板.xlsx',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      )
+    } else {
+      downloadBlob(buildTemplateMarkdown(), '训练计划导入模板.md', 'text/markdown;charset=utf-8')
+    }
+    showToast('模板已下载')
+  }
+
+  return (
+    <div className="screen with-tabbar">
+      <div className="topbar">
+        <div>
+          <div className="sub">JustDoIt</div>
+          <h1>设置</h1>
+        </div>
+      </div>
+
+      <div className="section-title">训练提示</div>
+      <div className="setting-group">
+        <div className="setting-item">
+          <div>
+            <div className="label">动作到点持续震动</div>
+            <div className="desc">开启后「时间到」会持续震动，直到你点完成或 +15s（最多 60 秒）</div>
+          </div>
+          <Toggle checked={s.vibrateOnTimeUp} onChange={(v) => void updateSettings({ vibrateOnTimeUp: v })} />
+        </div>
+
+        <div className="setting-item">
+          <div>
+            <div className="label">动作间过渡休息</div>
+            <div className="desc">切换动作时额外休息 {s.transitionRestSec} 秒</div>
+          </div>
+          <Segmented
+            value={s.transitionRestSec}
+            options={[
+              { value: 0, label: '0' },
+              { value: 30, label: '30' },
+              { value: 60, label: '60' },
+              { value: 90, label: '90' },
+            ]}
+            onChange={(v) => void updateSettings({ transitionRestSec: v })}
+          />
+        </div>
+
+        <div className="setting-item">
+          <div>
+            <div className="label">准备倒计时</div>
+            <div className="desc">点「开始」后倒数几秒（不占用动作时长）</div>
+          </div>
+          <Segmented
+            value={s.leadInSec}
+            options={[
+              { value: 0, label: '关' },
+              { value: 3, label: '3s' },
+              { value: 5, label: '5s' },
+            ]}
+            onChange={(v) => void updateSettings({ leadInSec: v })}
+          />
+        </div>
+
+        <div className="setting-item">
+          <div>
+            <div className="label">提示音</div>
+            <div className="desc">默认关闭，震动为主</div>
+          </div>
+          <Toggle checked={s.soundOn} onChange={(v) => void updateSettings({ soundOn: v })} />
+        </div>
+        <div className="setting-item">
+          <div>
+            <div className="label">每周进度重置</div>
+            <div className="desc">
+              {resetLabel(s.weekResetHour)} 清零，历史记录仍保留
+            </div>
+          </div>
+          <select
+            value={s.weekResetHour}
+            onChange={(e) => void updateSettings({ weekResetHour: Number(e.target.value) })}
+            style={{ width: 92, padding: '8px 10px', flex: 'none' }}
+          >
+            {Array.from({ length: 24 }, (_, h) => (
+              <option key={h} value={h}>
+                {String(h).padStart(2, '0')}:00
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div className="section-title">外观</div>
+      <div className="setting-group">
+        <button className="list-link" onClick={onPersonalize}>
+          <span>个性化</span>
+          <span className="right">
+            {data.settings.personalization.gifMode ? 'GIF 界面已开' : '主题 · 底图 · 透明度'} ›
+          </span>
+        </button>
+      </div>
+
+      <div className="section-title">方案</div>
+      <div className="setting-group">
+        <button className="list-link" onClick={onPlans}>
+          <span>方案库</span>
+          <span className="right">{data.plans.length} 个方案 ›</span>
+        </button>
+        <button className="list-link" onClick={onImport}>
+          <span>导入 / 替换方案</span>
+          <span className="right">Excel · Markdown ›</span>
+        </button>
+        <button className="list-link" onClick={() => void exportTemplate('xlsx')}>
+          <span>下载 Excel 模板</span>
+          <span className="right">.xlsx</span>
+        </button>
+        <button className="list-link" onClick={() => void exportTemplate('md')}>
+          <span>下载 Markdown 模板</span>
+          <span className="right">.md</span>
+        </button>
+        <div className="list-link" style={{ cursor: 'default' }}>
+          <span>当前方案</span>
+          <span className="right">
+            {data.plan.name} · {countExercises(data.plan)} 个动作
+          </span>
+        </div>
+      </div>
+
+      <div className="section-title">备份（保留最近 3 次）</div>
+      {data.backups.length === 0 ? (
+        <div className="card" style={{ color: 'var(--muted)', fontSize: 13 }}>
+          还没有备份。每次导入覆盖前会自动备份当前方案。
+        </div>
+      ) : (
+        <div className="setting-group">
+          {data.backups.map((b) => (
+            <button key={b.id} className="list-link" onClick={() => setConfirmRestore(b.id)}>
+              <span>
+                {b.planName}
+                <div style={{ fontSize: 11.5, color: 'var(--muted-2)', marginTop: 2 }}>
+                  {fmtTime(b.backedUpAt)} · {b.reason === 'restore' ? '恢复前备份' : '导入覆盖前备份'}
+                </div>
+              </span>
+              <span className="right">恢复</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="section-title">数据</div>
+      <div className="setting-group" style={{ marginBottom: 14 }}>
+        <button className="list-link" onClick={exportData}>
+          <span>导出训练数据</span>
+          <span className="right">{data.plans.length} 个方案 · .json</span>
+        </button>
+        <button className="list-link" onClick={() => importRef.current?.click()}>
+          <span>导入训练数据</span>
+          <span className="right">合并或覆盖</span>
+        </button>
+      </div>
+      <input
+        ref={importRef}
+        type="file"
+        accept="application/json,.json"
+        style={{ display: 'none' }}
+        onChange={async (e) => {
+          const f = e.target.files?.[0]
+          e.target.value = ''
+          if (!f) return
+          const text = await f.text()
+          const parsed = parseBackup(text)
+          if (!parsed.ok) {
+            showToast(parsed.error)
+            return
+          }
+          setPending({
+            text,
+            plans: parsed.data.plans.length,
+            sessions: parsed.data.sessions.length,
+            exportedAt: parsed.data.exportedAt,
+          })
+        }}
+      />
+      <button className="btn danger" onClick={() => setConfirmClear(true)}>
+        清空训练记录与方案
+      </button>
+      <div className="hint">
+        数据保存在本机（IndexedDB），不上传任何服务器。
+        <br />
+        v0.1.0 · 周进度每周一 06:00 自动归零
+      </div>
+
+      <Modal
+        open={!!confirmRestore}
+        title="恢复这个备份？"
+        onClose={() => setConfirmRestore(null)}
+      >
+        <div className="body">
+          当前方案会被<strong>全量覆盖</strong>，恢复前会再自动备份一次当前方案。
+        </div>
+        <div className="modal-actions">
+          <button className="btn secondary" onClick={() => setConfirmRestore(null)}>
+            取消
+          </button>
+          <button className="btn primary" onClick={() => void doRestore()}>
+            确认恢复
+          </button>
+        </div>
+      </Modal>
+
+      <Modal open={!!pending} title="导入训练数据" onClose={() => setPending(null)}>
+        <div className="body">
+          备份内容：<strong>{pending?.plans ?? 0} 个方案</strong> ·{' '}
+          <strong>{pending?.sessions ?? 0} 条记录</strong>
+          {pending?.exportedAt ? `\n导出于 ${pending.exportedAt.slice(0, 10)}` : ''}
+          {'\n\n'}合并：保留现有数据，只追加备份里没有的部分
+          {'\n'}覆盖：用备份完全替换当前数据（不可撤销）
+        </div>
+        <div className="modal-actions">
+          <button
+            className="btn secondary"
+            onClick={async () => {
+              if (!pending) return
+              const r = await importData(pending.text, 'merge')
+              setPending(null)
+              showToast(r.message)
+            }}
+          >
+            合并导入
+          </button>
+          <button
+            className="btn primary"
+            onClick={async () => {
+              if (!pending) return
+              const r = await importData(pending.text, 'replace')
+              setPending(null)
+              showToast(r.message)
+            }}
+          >
+            覆盖导入
+          </button>
+        </div>
+      </Modal>
+
+      <Modal open={confirmClear} title="清空所有数据？" onClose={() => setConfirmClear(false)}>
+        <div className="body">
+          方案、训练记录、备份都会被删除，且<strong>无法撤销</strong>。
+        </div>
+        <div className="modal-actions">
+          <button className="btn secondary" onClick={() => setConfirmClear(false)}>
+            取消
+          </button>
+          <button className="btn danger" onClick={() => void doClear()}>
+            确认清空
+          </button>
+        </div>
+      </Modal>
+    </div>
+  )
+}
