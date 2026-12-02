@@ -93,8 +93,13 @@ export interface Settings {
   soundStyle: SoundStyle
   /** 提示音音量 0-100 */
   soundVolume: number
-  /** 每周进度重置时刻（0–23 点整），默认 6 = 周一 06:00 */
+  /**
+   * 每日 / 每周的切换时刻（0–23 点整）。
+   * 0 = 自然日（00:00 换天）；设成 6 表示凌晨 6 点前仍算前一天。
+   */
   weekResetHour: number
+  /** 设置结构版本，用于把旧默认值迁移掉 */
+  settingsVersion?: number
   /** 训练中保持屏幕常亮，默认关 */
   keepAwakeOnTrain: boolean
   /** 个性化外观 */
@@ -142,7 +147,8 @@ export const DEFAULT_SETTINGS: Settings = {
   soundOn: false,
   soundStyle: 'beep',
   soundVolume: 80,
-  weekResetHour: 6,
+  weekResetHour: 0,
+  settingsVersion: 2,
   keepAwakeOnTrain: false,
   personalization: DEFAULT_PERSONALIZATION,
 }

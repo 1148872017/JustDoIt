@@ -554,3 +554,43 @@ describe('备份导出 / 导入', () => {
     expect(m.plans.some((p) => p.name === '方案A 2')).toBe(true)
   })
 })
+
+describe('单侧写法的兼容（每边 / 单侧 / 每腿）', () => {
+  it.each([
+    ['每侧20秒×3组', 'duration', 20, 3, true],
+    ['每边10个×3组', 'reps', 10, 3, true],
+    ['单侧15次×4组', 'reps', 15, 4, true],
+    ['每腿12次×3组', 'reps', 12, 3, true],
+    ['每只手保持30秒×2组', 'duration', 30, 2, true],
+    ['15次×4组', 'reps', 15, 4, false],
+  ])('%s', (raw, metric, value, sets, perSide) => {
+    const p = parseScheme(raw as string)
+    expect(p.metric).toBe(metric)
+    expect(p.value).toBe(value)
+    expect(p.sets).toBe(sets)
+    expect(p.perSide).toBe(perSide)
+  })
+})
+
+describe('日界：默认自然日（0 点换天）', () => {
+  it('周四凌晨 1:36 应该算周四，不是周三', () => {
+    const d = new Date(2026, 11, 3, 1, 36, 0) // 2026-12-03 周四 01:36
+    expect(trainingWeekdayOf(d, 0)).toBe(4)
+    expect(weekKeyOf(d, 0)).toBe('2026-11-30')
+  })
+
+  it('设成 6 点时，凌晨 1:36 仍算前一天（旧行为，可手动开）', () => {
+    const d = new Date(2026, 11, 3, 1, 36, 0)
+    expect(trainingWeekdayOf(d, 6)).toBe(3)
+  })
+
+  it('老数据里没标记的 6 点会被迁移成 0', () => {
+    const s = sanitizeSettings({ weekResetHour: 6 })
+    expect(s.weekResetHour).toBe(0)
+  })
+
+  it('用户主动设过 6 点的（有版本标记）保持不变', () => {
+    const s = sanitizeSettings({ weekResetHour: 6, settingsVersion: 2 })
+    expect(s.weekResetHour).toBe(6)
+  })
+})

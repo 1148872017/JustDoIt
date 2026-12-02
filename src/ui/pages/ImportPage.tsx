@@ -363,11 +363,14 @@ export function ImportPage({
                       <div className={`preview-row ${flagged ? 'flagged' : ''}`}>
                         <span className="n">
                           {ex.name}
-                          {ex.perSide && !/每侧/.test(ex.rawScheme) && (
+                          {ex.perSide && !/每侧|每边|单侧|每腿|每只|单手|单腿|单臂/.test(ex.rawScheme) && (
                             <span style={{ color: 'var(--muted-2)' }}> · 每侧</span>
                           )}
                         </span>
                         <span className="v">
+                          <i className={`type-badge ${ex.metric}`}>
+                            {ex.metric === 'duration' ? '计时' : '次数'}
+                          </i>
                           {ex.rawScheme || '—'} / {ex.restSec}s
                         </span>
                         {flagged && (

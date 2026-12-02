@@ -180,9 +180,9 @@ export function SettingsPage({
 
         <div className="setting-item">
           <div>
-            <div className="label">每周进度重置</div>
+            <div className="label">每日 / 每周切换时刻</div>
             <div className="desc">
-              {resetLabel(s.weekResetHour)} 清零，历史记录仍保留
+              这个点之前算前一天。设 00:00 就是自然日；设 06:00 则凌晨练的算昨天
             </div>
           </div>
           <select

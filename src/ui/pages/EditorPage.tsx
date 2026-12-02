@@ -208,11 +208,16 @@ export function EditorPage({ weekday, onBack }: { weekday: Weekday; onBack: () =
                     />
                   </div>
                   <div className="full">
-                    <label>方案（如 15次×4组 / 保持35秒×2组）</label>
+                    <label>方案</label>
                     <input
                       value={ex.rawScheme}
                       onChange={(e) => updateExercise(ex.id, { scheme: e.target.value })}
+                      placeholder="15次×4组 / 保持35秒×2组 / 每侧20秒×3组"
                     />
+                    <div className="field-help">
+                      次数型写「次数×组数」，计时型写「时长×组数」；单侧动作在末尾加「（每侧）」
+                    </div>
+                    <ParsePreview scheme={ex.rawScheme} />
                   </div>
                   <div className="full">
                     <label>动作要领</label>
@@ -346,6 +351,22 @@ function AddSubstitute({ onAdd }: { onAdd: (s: Substitute) => void }) {
           添加
         </button>
       </div>
+    </div>
+  )
+}
+
+/** 实时显示这句话会被识别成什么，避免填完导入才发现理解错了 */
+function ParsePreview({ scheme }: { scheme: string }) {
+  const parsed = parseScheme(scheme)
+  const unit = parsed.metric === 'duration' ? '秒' : parsed.unitLabel
+  const warn = parsed.needsConfirm.length > 0
+  return (
+    <div className={`parse-preview ${warn ? 'warn' : ''}`}>
+      {warn ? '⚠ ' : '✓ '}
+      识别为{parsed.metric === 'duration' ? '计时' : '次数'}型 · {parsed.value}
+      {unit} × {parsed.sets} 组
+      {parsed.perSide ? ' · 每侧' : ''}
+      {warn && parsed.needsConfirm.includes('sets') ? '（没写组数，按 1 组算）' : ''}
     </div>
   )
 }

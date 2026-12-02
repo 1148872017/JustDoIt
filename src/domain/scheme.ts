@@ -18,7 +18,9 @@ export interface ParsedScheme {
 const SETS_RE = /(\d+)\s*组/
 const DURATION_RE = /(\d+(?:\.\d+)?)\s*(分钟|分|min|秒|s(?![a-zA-Z]))/
 const REPS_RE = /(\d+(?:\.\d+)?)\s*(次|圈|个|米|m(?![a-zA-Z]))/
-const PER_SIDE_RE = /[（(]\s*每侧\s*[）)]|每侧/
+// 单侧动作的各种写法：每侧 / 每边 / 单侧 / 每腿 / 每只 / 单手…
+const SIDE_WORDS = '每侧|每边|单侧|每腿|每只|单手|单腿|单臂|左右各'
+const PER_SIDE_RE = new RegExp(`[（(]\\s*(${SIDE_WORDS})\\s*[）)]|${SIDE_WORDS}`)
 const REST_RANGE_RE = /(\d+)\s*[-~～到至]\s*(\d+)/
 
 const DURATION_UNITS: Record<string, string> = {

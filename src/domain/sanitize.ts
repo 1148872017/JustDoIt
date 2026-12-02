@@ -170,7 +170,13 @@ export function sanitizeSettings(raw: unknown): Settings {
       ? obj.soundStyle
       : DEFAULT_SETTINGS.soundStyle,
     soundVolume: clamp(Math.round(num(obj.soundVolume, 80)), 0, 100),
-    weekResetHour: clamp(Math.round(num(obj.weekResetHour, 6)), 0, 23),
+    // 迁移：v1.1.x 之前默认 6 点，且没有 settingsVersion 标记 → 说明用户没主动改过
+    weekResetHour: clamp(
+      Math.round(num(obj.settingsVersion === undefined && obj.weekResetHour === 6 ? 0 : obj.weekResetHour, 0)),
+      0,
+      23,
+    ),
+    settingsVersion: 2,
     keepAwakeOnTrain: obj.keepAwakeOnTrain === true,
     personalization: {
       themeId: str(p.themeId, DEFAULT_PERSONALIZATION.themeId),

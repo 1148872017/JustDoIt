@@ -39,6 +39,27 @@ export async function buildTemplateWorkbook(): Promise<ArrayBuffer> {
   ]
   const wb = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(wb, ws, '训练计划')
+
+  // 第二个 sheet：把「方案怎么写」讲清楚，新手照着填就不会错
+  const helpRows = [
+    ['字段', '怎么填', '例子'],
+    ['方案 · 次数型', '数字 + 次/个/圈，后面跟「×组数」', '15次×4组'],
+    ['方案 · 计时型', '数字 + 秒/分钟，后面跟「×组数」', '保持35秒×2组'],
+    ['方案 · 单侧', '末尾加「（每侧）」；每边 / 单侧 / 每腿 也认', '每侧20秒×3组'],
+    ['方案 · 没写组数', '按 1 组处理，导入预览会标红待确认', '2分钟'],
+    ['方案 · 休息中', '休息单独一列，不要写进方案里', '方案填 15次×4组，休息填 90'],
+    ['休息(s)', '只填数字，单位秒；区间取下限（120-150 会变成 120）', '90'],
+    ['标签', '热身 / 训练 / 拉伸 三选一，不填默认「训练」', '训练'],
+    ['星期', '周一 ~ 周日；同一天可以写多行', '周三'],
+    ['动作要领', '单元格内换行用 Alt+Enter', '下放数3秒，起身1秒'],
+    ['替换方案1/2', '格式「标签：动作名 方案」', '居家：跪姿俯卧撑 15次×3组'],
+    [],
+    ['导入后在哪看解析结果', '导入预览页每个动作前会标「计时 / 次数」，对不上就在这里改', ''],
+    ['单个动作改错了', '周计划 → 点某天 → 点动作展开，方案框下方会实时显示识别结果', ''],
+  ]
+  const helpSheet = XLSX.utils.aoa_to_sheet(helpRows)
+  helpSheet['!cols'] = [{ wch: 22 }, { wch: 46 }, { wch: 32 }]
+  XLSX.utils.book_append_sheet(wb, helpSheet, '填写说明')
   const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' })
   return out as ArrayBuffer
 }
@@ -49,6 +70,12 @@ export function buildTemplateMarkdown(): string {
   lines.push('')
   lines.push('> 一天一个 `# 周X：标题` 标题，下面按标签分表。表格列名不要改。')
   lines.push('> 单元格内换行用 `<br>`。休息只填单个数字（秒）。')
+  lines.push('>')
+  lines.push('> **方案怎么写**')
+  lines.push('> - 次数型：`15次×4组`、`10圈×3组`')
+  lines.push('> - 计时型：`保持35秒×2组`、`2分钟`')
+  lines.push('> - 单侧动作：末尾加 `（每侧）`，`每侧20秒×3组` 也认')
+  lines.push('> - 没写组数会按 1 组处理，导入预览会标红提醒')
   lines.push('')
   const byDay = new Map<string, string[][]>()
   SAMPLE_ROWS.forEach((r) => {
