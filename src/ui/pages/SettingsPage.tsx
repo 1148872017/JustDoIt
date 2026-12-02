@@ -5,6 +5,7 @@ import { buildTemplateMarkdown, buildTemplateWorkbook, downloadBlob } from '../.
 import { storage } from '../../data/storage'
 import { countExercises } from '../../import/raw'
 import { resetLabel } from '../../domain/week'
+import { SOUND_STYLES, previewSound } from '../../platform/sound'
 import { parseBackup } from '../../data/transfer'
 
 function fmtTime(ts: number): string {
@@ -113,10 +114,52 @@ export function SettingsPage({
         <div className="setting-item">
           <div>
             <div className="label">提示音</div>
-            <div className="desc">默认关闭，震动为主</div>
+            <div className="desc">倒计时最后 5 秒每秒响一下，到点连响</div>
           </div>
           <Toggle checked={s.soundOn} onChange={(v) => void updateSettings({ soundOn: v })} />
         </div>
+
+        <div
+          className="setting-item"
+          style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10, opacity: s.soundOn ? 1 : 0.45 }}
+        >
+          <div className="row">
+            <div>
+              <div className="label">提示音风格</div>
+              <div className="desc">{SOUND_STYLES.find((x) => x.id === s.soundStyle)?.desc ?? ''}</div>
+            </div>
+            <button
+              className="pill"
+              disabled={!s.soundOn}
+              onClick={() => previewSound(s.soundStyle)}
+              style={{ flex: 'none' }}
+            >
+              ▶ 试听
+            </button>
+          </div>
+          <select
+            value={s.soundStyle}
+            disabled={!s.soundOn}
+            onChange={(e) => void updateSettings({ soundStyle: e.target.value as typeof s.soundStyle })}
+          >
+            {SOUND_STYLES.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="setting-item">
+          <div>
+            <div className="label">训练中不息屏</div>
+            <div className="desc">开启后训练时保持亮屏；离开应用或退出训练即恢复系统设置</div>
+          </div>
+          <Toggle
+            checked={s.keepAwakeOnTrain}
+            onChange={(v) => void updateSettings({ keepAwakeOnTrain: v })}
+          />
+        </div>
+
         <div className="setting-item">
           <div>
             <div className="label">每周进度重置</div>

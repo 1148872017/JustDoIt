@@ -166,7 +166,11 @@ export function sanitizeSettings(raw: unknown): Settings {
       : DEFAULT_SETTINGS.transitionRestSec,
     leadInSec: [0, 3, 5].includes(Number(obj.leadInSec)) ? Number(obj.leadInSec) : DEFAULT_SETTINGS.leadInSec,
     soundOn: obj.soundOn === true,
+    soundStyle: ['beep', 'wood', 'bell', 'digital', 'soft'].includes(obj.soundStyle)
+      ? obj.soundStyle
+      : DEFAULT_SETTINGS.soundStyle,
     weekResetHour: clamp(Math.round(num(obj.weekResetHour, 6)), 0, 23),
+    keepAwakeOnTrain: obj.keepAwakeOnTrain === true,
     personalization: {
       themeId: str(p.themeId, DEFAULT_PERSONALIZATION.themeId),
       accent: /^#[0-9a-fA-F]{3,8}$/.test(str(p.accent)) ? str(p.accent) : DEFAULT_PERSONALIZATION.accent,

@@ -5,9 +5,16 @@ import { Slider, Toggle, BackFab } from '../components'
 import { THEME_PRESETS, accentOf, bgOf, mix, rgba } from '../../theme/theme'
 
 export function PersonalizePage({ onBack }: { onBack: () => void }) {
-  const { data, updatePersonalization, uploadAsset, clearAsset, bgUrl, gifUrl, showToast } = useApp()
+  const { data, updatePersonalization, uploadAsset, clearAsset, recoverAsset, bgUrl, gifUrl, showToast } = useApp()
   const p = data.settings.personalization
   const bgInput = useRef<HTMLInputElement>(null)
+  // 图片加载失败时只自愈一次，成功后复位，避免死循环
+  const triedRef = useRef<Record<string, boolean>>({})
+  const onImgError = (kind: 'bg' | 'gif') => {
+    if (triedRef.current[kind]) return
+    triedRef.current[kind] = true
+    void recoverAsset(kind)
+  }
   const gifInput = useRef<HTMLInputElement>(null)
 
   const accent = accentOf(p)
@@ -124,7 +131,18 @@ export function PersonalizePage({ onBack }: { onBack: () => void }) {
             )}
           </div>
           <div className="thumb">
-            {bgUrl ? <img src={bgUrl} alt="底图预览" /> : '还没有底图'}
+            {bgUrl ? (
+              <img
+                src={bgUrl}
+                alt="底图预览"
+                onError={() => onImgError('bg')}
+                onLoad={() => {
+                  triedRef.current.bg = false
+                }}
+              />
+            ) : (
+              '还没有底图'
+            )}
           </div>
           <div className="upload-row">
             <button className="btn secondary" onClick={() => bgInput.current?.click()}>
@@ -239,7 +257,18 @@ export function PersonalizePage({ onBack }: { onBack: () => void }) {
             )}
           </div>
           <div className="thumb">
-            {gifUrl ? <img src={gifUrl} alt="GIF 预览" /> : '还没有 GIF'}
+            {gifUrl ? (
+              <img
+                src={gifUrl}
+                alt="GIF 预览"
+                onError={() => onImgError('gif')}
+                onLoad={() => {
+                  triedRef.current.gif = false
+                }}
+              />
+            ) : (
+              '还没有 GIF'
+            )}
           </div>
           <div className="upload-row">
             <button className="btn secondary" onClick={() => gifInput.current?.click()}>

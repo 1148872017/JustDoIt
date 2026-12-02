@@ -30,13 +30,14 @@ import {
 } from '../../domain/machine'
 import { Ring, TagChip, Modal, Overlay } from '../../ui/components'
 import { useApp } from '../../data/store'
-import { haptics, keepAwake, beep } from '../../platform/native'
+import { haptics, keepAwake } from '../../platform/native'
+import { playTick, playAlarm, primeAudio } from '../../platform/sound'
 import { pushBackHandler } from '../../platform/backButton'
 
 const DONE_GUARD_MS = 300
 
 export function TrainPage({ session, onExit }: { session: Session; onExit: (finished: boolean) => void }) {
-  const { data, saveSession, showToast, gifUrl } = useApp()
+  const { data, saveSession, showToast, gifUrl, recoverAsset } = useApp()
   const settings = data.settings
   const gifMode = settings.personalization.gifMode && !!gifUrl
 
@@ -59,17 +60,26 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   const [exitConfirm, setExitConfirm] = useState(false)
   const [skipExConfirm, setSkipExConfirm] = useState(false)
   const lastDoneAt = useRef(0)
+  const stateRef = useRef(state)
+  stateRef.current = state
+  const settingsRef = useRef(settings)
+  settingsRef.current = settings
+  /** 记录上一次已经「嘟」过的秒数，避免同一秒重复响 */
+  const tickSoundRef = useRef<{ key: string; sec: number }>({ key: '', sec: 99 })
   const prevPhase = useRef(state.phase)
   const savedRef = useRef<string>('')
+  const gifRetriedRef = useRef(false)
 
   /* 200ms 心跳：只刷新显示，数值永远由时间戳推导（7.4） */
   useEffect(() => {
     const id = window.setInterval(() => {
       const t = Date.now()
+      maybeCountdownSound(stateRef.current, t)
       setNow(t)
       setState((s) => tick(s, t))
     }, 200)
     return () => window.clearInterval(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   /* 物理返回键：先关浮层，再弹退出确认，绝不直接退出 */
@@ -93,13 +103,14 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     })
   }, [sheetOpen, skipExConfirm, exitConfirm])
 
-  /* 屏幕常亮 */
+  /* 屏幕常亮：设置里开启才生效，离开训练页立即释放 */
   useEffect(() => {
+    if (!settings.keepAwakeOnTrain) return
     void keepAwake.on()
     return () => {
       void keepAwake.off()
     }
-  }, [])
+  }, [settings.keepAwakeOnTrain])
 
   /* 提示：动作到点 / 休息到点 / 完成 */
   useEffect(() => {
@@ -110,17 +121,17 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
 
     if (state.phase === 'SET_TIMEUP') {
       if (settings.vibrateOnTimeUp) haptics.startContinuous()
-      if (settings.soundOn) beep(3)
+      if (settings.soundOn) playAlarm(settings.soundStyle, 3)
     }
     if (state.phase === 'REST_ALARM') {
       haptics.alarmPattern()
-      if (settings.soundOn) beep(2)
+      if (settings.soundOn) playAlarm(settings.soundStyle, 2)
     }
     if (state.phase === 'SESSION_DONE' && prev !== 'SESSION_DONE') {
       haptics.stop()
       haptics.tap(80)
     }
-  }, [state.phase, settings.vibrateOnTimeUp, settings.soundOn])
+  }, [state.phase, settings.vibrateOnTimeUp, settings.soundOn, settings.soundStyle])
 
   useEffect(() => () => haptics.stop(), [])
 
@@ -179,7 +190,35 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   const leadRemaining = remainingMs(state.leadInEndAt, now)
   const leadNumber = state.leadInEndAt ? Math.max(1, Math.ceil(leadRemaining / 1000)) : 1
 
+  /** 任何倒计时的最后 5 秒，每秒响一下（含 3-2-1 准备） */
+  const maybeCountdownSound = (s: TrainState, t: number) => {
+    const cfg = settingsRef.current
+    if (!cfg.soundOn) return
+
+    let key = ''
+    let remaining = 0
+    if (s.phase === 'SET_LEADIN' && s.leadInEndAt !== null) {
+      key = 'lead:' + s.exIndex + ':' + s.setIndex
+      remaining = s.leadInEndAt - t
+    } else if (s.phase === 'SET_TIMING' && s.timingPausedAt === null && s.timingEndAt !== null) {
+      key = 'timing:' + s.exIndex + ':' + s.setIndex + ':' + s.timingEndAt
+      remaining = s.timingEndAt - t
+    } else if ((s.phase === 'REST' || s.phase === 'TRANSITION_REST') && s.restEndAt !== null) {
+      key = 'rest:' + s.exIndex + ':' + s.setIndex + ':' + s.restEndAt
+      remaining = s.restEndAt - t
+    }
+
+    if (!key || remaining <= 0) return
+    const sec = Math.ceil(remaining / 1000)
+    if (tickSoundRef.current.key !== key) tickSoundRef.current = { key, sec: 99 }
+    if (sec <= 5 && sec !== tickSoundRef.current.sec) {
+      tickSoundRef.current.sec = sec
+      playTick(cfg.soundStyle)
+    }
+  }
+
   const onBegin = useCallback(() => {
+    primeAudio()
     haptics.tap(20)
     setState((s) => begin(s, Date.now()))
   }, [])
@@ -188,6 +227,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     const t = Date.now()
     if (t - lastDoneAt.current < DONE_GUARD_MS) return
     lastDoneAt.current = t
+    primeAudio()
     haptics.stop()
     haptics.tap(40)
     setState((s) => completeSet(s, t))
@@ -584,7 +624,18 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
               className="gif-stage"
               style={{ opacity: Math.max(0.3, Math.min(1, settings.personalization.gifOpacity / 100)) }}
             >
-              <img src={gifUrl as string} alt="" />
+              <img
+                src={gifUrl as string}
+                alt=""
+                onError={() => {
+                  if (gifRetriedRef.current) return
+                  gifRetriedRef.current = true
+                  void recoverAsset('gif')
+                }}
+                onLoad={() => {
+                  gifRetriedRef.current = false
+                }}
+              />
             </div>
           </>
         ) : (

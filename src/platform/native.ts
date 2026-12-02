@@ -92,25 +92,47 @@ export const haptics = {
   },
 }
 
+let keepAwakeEnabled = false
+type WakeSentinel = { release: () => Promise<void>; addEventListener?: (t: string, fn: () => void) => void }
+let wakeSentinel: WakeSentinel | null = null
+
+async function requestWakeLock(): Promise<void> {
+  if (!keepAwakeEnabled) return
+  const nav = navigator as Navigator & {
+    wakeLock?: { request: (t: string) => Promise<WakeSentinel> }
+  }
+  if (!nav.wakeLock) return
+  try {
+    wakeSentinel = await nav.wakeLock.request('screen')
+    // 系统回收后（切后台、来电等）如果仍需要常亮，就重新申请
+    wakeSentinel.addEventListener?.('release', () => {
+      wakeSentinel = null
+      if (keepAwakeEnabled && document.visibilityState === 'visible') {
+        window.setTimeout(() => void requestWakeLock(), 300)
+      }
+    })
+  } catch {
+    /* 不支持或用户拒绝，交给系统默认行为 */
+  }
+}
+
 export const keepAwake = {
+  /** 开启训练常亮（设置里打开才调用） */
   async on(): Promise<void> {
+    keepAwakeEnabled = true
     const native = capacitorPlugin<{ keepAwake: () => Promise<void> }>('KeepAwake')
     if (native) {
       try {
         await native.keepAwake()
+        return
       } catch {
-        /* noop */
+        /* 插件失败则退回 Web API */
       }
-      return
     }
-    const nav = navigator as Navigator & { wakeLock?: { request: (t: string) => Promise<any> } }
-    try {
-      await nav.wakeLock?.request('screen')
-    } catch {
-      /* 不支持就交给系统 */
-    }
+    await requestWakeLock()
   },
   async off(): Promise<void> {
+    keepAwakeEnabled = false
     const native = capacitorPlugin<{ allowSleep: () => Promise<void> }>('KeepAwake')
     if (native) {
       try {
@@ -119,8 +141,21 @@ export const keepAwake = {
         /* noop */
       }
     }
+    try {
+      await wakeSentinel?.release()
+    } catch {
+      /* noop */
+    }
+    wakeSentinel = null
   },
 }
+
+/* 回到前台时如果还需要常亮，重新申请（WakeLock 在页面隐藏时会被系统释放） */
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && keepAwakeEnabled && !wakeSentinel) {
+    void requestWakeLock()
+  }
+})
 
 let audioCtx: AudioContext | null = null
 

@@ -1,4 +1,5 @@
 import { uid } from './id'
+import type { SoundStyle } from '../platform/sound'
 
 /**
  * 领域模型 —— 与规划方案 v0.7 第 3 节一一对应。
@@ -88,8 +89,12 @@ export interface Settings {
   leadInSec: number
   /** 提示音，默认关 */
   soundOn: boolean
+  /** 提示音风格 */
+  soundStyle: SoundStyle
   /** 每周进度重置时刻（0–23 点整），默认 6 = 周一 06:00 */
   weekResetHour: number
+  /** 训练中保持屏幕常亮，默认关 */
+  keepAwakeOnTrain: boolean
   /** 个性化外观 */
   personalization: Personalization
 }
@@ -133,7 +138,9 @@ export const DEFAULT_SETTINGS: Settings = {
   transitionRestSec: 60,
   leadInSec: 3,
   soundOn: false,
+  soundStyle: 'beep',
   weekResetHour: 6,
+  keepAwakeOnTrain: false,
   personalization: DEFAULT_PERSONALIZATION,
 }
 

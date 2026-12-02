@@ -50,6 +50,7 @@ interface AppContextValue {
   gifUrl: string | null
   uploadAsset: (kind: AssetKind, file: File) => Promise<boolean>
   clearAsset: (kind: AssetKind) => Promise<void>
+  recoverAsset: (kind: AssetKind) => Promise<boolean>
   /** 导出全部结构化数据为 JSON 文件 */
   exportData: () => void
   /** 导入备份：merge 追加 / replace 覆盖 */
@@ -367,22 +368,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
    * 能强制样式变更 → 触发重绘。顺带覆盖 blob URL 失效的情况。
    */
   const reapplyAssets = useCallback(async () => {
-    const [bg, gif] = await Promise.all([loadAsset('bg'), loadAsset('gif')])
+    // 只重建底图的 URL：它挂在伪元素上，GPU 上下文丢失后不会自己重绘。
+    // GIF 是真实 <img>，会自行重绘；这里不动它，避免出现「URL 被换掉但组件没跟上」。
+    // 注意：不 revoke 旧 URL —— objectURL 只是句柄，随文档销毁，提前回收反而可能踩到还在用的那个。
+    const bg = await loadAsset('bg')
     if (bg) {
       const url = URL.createObjectURL(bg)
-      const old = urlsRef.current.bg
       urlsRef.current.bg = url
       setBgUrl(url)
-      if (old) window.setTimeout(() => URL.revokeObjectURL(old), 2000)
-    }
-    if (gif) {
-      const url = URL.createObjectURL(gif)
-      const old = urlsRef.current.gif
-      urlsRef.current.gif = url
-      setGifUrl(url)
-      if (old) window.setTimeout(() => URL.revokeObjectURL(old), 2000)
     }
     applyTheme(dataRef.current.settings.personalization)
+  }, [])
+
+  /** 图片加载失败时的自愈：重新从 IndexedDB 取 blob 换一个新 URL */
+  const recoverAsset = useCallback(async (kind: AssetKind) => {
+    const blob = await loadAsset(kind)
+    if (!blob) return false
+    const url = URL.createObjectURL(blob)
+    urlsRef.current[kind] = url
+    if (kind === 'bg') setBgUrl(url)
+    else setGifUrl(url)
+    return true
   }, [])
 
   useEffect(() => {
@@ -438,6 +444,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       gifUrl,
       uploadAsset,
       clearAsset,
+      recoverAsset,
       exportData,
       importData,
     }),
@@ -463,6 +470,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       gifUrl,
       uploadAsset,
       clearAsset,
+      recoverAsset,
       exportData,
       importData,
     ],
