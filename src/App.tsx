@@ -184,6 +184,12 @@ export default function App() {
           {data.plan.days.map((d) => {
             const today = d.weekday === trainingWeekdayOf(new Date(), data.settings.weekResetHour)
             const rest = d.exercises.length === 0
+            const running = data.sessions.some(
+              (x) =>
+                x.status === 'active' &&
+                x.dayPlanId === d.id &&
+                x.weekKey === weekKeyOf(new Date(), data.settings.weekResetHour),
+            )
             return (
               <button
                 key={d.id}
@@ -193,7 +199,9 @@ export default function App() {
               >
                 <span className="dp-day">{WEEKDAY_LABEL[d.weekday]}</span>
                 <span className="dp-title">{rest ? '休息日' : d.title}</span>
-                <span className="dp-count">{rest ? '—' : `${d.exercises.length} 个动作`}</span>
+                <span className="dp-count">
+                  {rest ? '—' : running ? '进行中' : `${d.exercises.length} 个动作`}
+                </span>
               </button>
             )
           })}

@@ -2116,3 +2116,17 @@ select:focus {
   font-size: 11.5px;
   color: var(--muted-2);
 }
+
+.dp-count {
+  font-variant-numeric: tabular-nums;
+}
+.day-pick .dp-count:only-child {
+  color: var(--muted-2);
+}
+
+.dp-count {
+  font-variant-numeric: tabular-nums;
+}
+.day-pick .dp-count:only-child {
+  color: var(--muted-2);
+}

@@ -31,6 +31,15 @@ export function TodayPage({
   const total = day ? totalSetsOfDay(day) : 0
   const dist = tagDistribution(day)
   const hasAnyExercise = data.plan.days.some((d) => d.exercises.length > 0)
+  // 本周另一天还挂着未结束的训练（幽灵会话不算）
+  const aliveIds = new Set(data.plan.days.map((d) => d.id))
+  const otherActive = data.sessions.find(
+    (x) =>
+      x.status === 'active' &&
+      x.weekKey === weekKey &&
+      x.dayPlanId !== (day?.id ?? '') &&
+      aliveIds.has(x.dayPlanId),
+  )
 
   const percent = progress.totalSets > 0 ? progress.percent : 0
 
@@ -102,6 +111,10 @@ export function TodayPage({
             )}
           </div>
 
+          <button className="link-btn" onClick={onPickDay}>
+            今天不练这个？换一天练 ›
+          </button>
+
           <div className="today-footer">
             {progress.finished && progress.totalSets > 0 ? (
               <>
@@ -118,7 +131,9 @@ export function TodayPage({
                   {session ? '继续训练' : '开始训练'}
                 </button>
                 <div className="hint">
-                  {day.exercises.length} 个动作 · 共 {total} 组
+                  {otherActive
+                    ? `「${otherActive.snapshot.dayTitle}」正在进行中，先退出再开新的`
+                    : `${day.exercises.length} 个动作 · 共 ${total} 组`}
                 </div>
               </>
             )}
