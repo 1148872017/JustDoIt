@@ -172,9 +172,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ? current.plans.map((p, i) => (i === idx ? plan : p))
         : [...current.plans, plan]
 
+    // 方案被替换后，指向旧方案天数的进行中会话已经失效，标记为放弃，
+    // 否则它会变成「幽灵会话」，既进不去也挡着新训练。
+    const aliveDayIds = new Set(plan.days.map((d) => d.id))
+    const sessions = current.sessions.map((x) =>
+      x.status === 'active' && !aliveDayIds.has(x.dayPlanId)
+        ? { ...x, status: 'abandoned' as const, endedAt: Date.now() }
+        : x,
+    )
+    const sessionsChanged = sessions.some((x, i) => x !== current.sessions[i])
+
     await storage.saveBackups(backups)
     await storage.savePlans(plans, plan.id)
-    setData({ ...current, plans, activePlanId: plan.id, plan, backups })
+    if (sessionsChanged) await storage.saveSessions(sessions)
+    setData({ ...current, plans, activePlanId: plan.id, plan, backups, sessions })
   }, [])
 
   const switchPlan = useCallback(async (planId: string) => {

@@ -100,6 +100,8 @@ export interface Settings {
   weekResetHour: number
   /** 设置结构版本，用于把旧默认值迁移掉 */
   settingsVersion?: number
+  /** 日界迁移标记：一次性把老的 6 点默认值改成 0 */
+  resetHourMigrated?: boolean
   /** 训练中保持屏幕常亮，默认关 */
   keepAwakeOnTrain: boolean
   /** 个性化外观 */
@@ -149,6 +151,7 @@ export const DEFAULT_SETTINGS: Settings = {
   soundVolume: 80,
   weekResetHour: 0,
   settingsVersion: 2,
+  resetHourMigrated: true,
   keepAwakeOnTrain: false,
   personalization: DEFAULT_PERSONALIZATION,
 }

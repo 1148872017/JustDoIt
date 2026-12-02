@@ -170,13 +170,20 @@ export function sanitizeSettings(raw: unknown): Settings {
       ? obj.soundStyle
       : DEFAULT_SETTINGS.soundStyle,
     soundVolume: clamp(Math.round(num(obj.soundVolume, 80)), 0, 100),
-    // 迁移：v1.1.x 之前默认 6 点，且没有 settingsVersion 标记 → 说明用户没主动改过
+    // 迁移：v1.1.x 的默认值是 6 点，把「日界」也带偏了。
+    // 用独立标记保证只跑一次，不受 settingsVersion 是否已存在影响。
     weekResetHour: clamp(
-      Math.round(num(obj.settingsVersion === undefined && obj.weekResetHour === 6 ? 0 : obj.weekResetHour, 0)),
+      Math.round(
+        num(
+          obj.resetHourMigrated === true ? obj.weekResetHour : obj.weekResetHour === 6 ? 0 : obj.weekResetHour,
+          0,
+        ),
+      ),
       0,
       23,
     ),
     settingsVersion: 2,
+    resetHourMigrated: true,
     keepAwakeOnTrain: obj.keepAwakeOnTrain === true,
     personalization: {
       themeId: str(p.themeId, DEFAULT_PERSONALIZATION.themeId),

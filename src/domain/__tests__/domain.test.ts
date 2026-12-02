@@ -589,8 +589,13 @@ describe('日界：默认自然日（0 点换天）', () => {
     expect(s.weekResetHour).toBe(0)
   })
 
-  it('用户主动设过 6 点的（有版本标记）保持不变', () => {
-    const s = sanitizeSettings({ weekResetHour: 6, settingsVersion: 2 })
+  it('已经迁移过的（有 resetHourMigrated 标记）不再改动', () => {
+    const s = sanitizeSettings({ weekResetHour: 6, resetHourMigrated: true })
     expect(s.weekResetHour).toBe(6)
+  })
+
+  it('已经存成「版本2 + 6点」的老数据也会被修（真实用户场景）', () => {
+    const s = sanitizeSettings({ weekResetHour: 6, settingsVersion: 2 })
+    expect(s.weekResetHour).toBe(0)
   })
 })

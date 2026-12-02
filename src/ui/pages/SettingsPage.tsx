@@ -5,8 +5,9 @@ import { buildTemplateMarkdown, buildTemplateWorkbook, downloadBlob } from '../.
 import { saveHint, saveLocationHint } from '../../platform/saveFile'
 import { storage } from '../../data/storage'
 import { countExercises } from '../../import/raw'
-import { resetLabel } from '../../domain/week'
+import { trainingWeekdayOf } from '../../domain/week'
 import { SOUND_STYLES, previewSound } from '../../platform/sound'
+import { WEEKDAY_LABEL } from '../../domain/types'
 import { APP_VERSION_LABEL } from '../../version'
 import { parseBackup } from '../../data/transfer'
 
@@ -182,7 +183,9 @@ export function SettingsPage({
           <div>
             <div className="label">每日 / 每周切换时刻</div>
             <div className="desc">
-              这个点之前算前一天。设 00:00 就是自然日；设 06:00 则凌晨练的算昨天
+              当前 {String(s.weekResetHour).padStart(2, '0')}:00 换天 · 现在算
+              {WEEKDAY_LABEL[trainingWeekdayOf(new Date(), s.weekResetHour) as 1]}
+              {s.weekResetHour !== 0 && '（设成 00:00 就是自然日）'}
             </div>
           </div>
           <select

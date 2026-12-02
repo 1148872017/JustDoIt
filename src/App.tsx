@@ -51,13 +51,19 @@ export default function App() {
       push({ name: 'train', session: existing })
       return
     }
-    // 本周已经有别的天的训练没结束：不让开新的，避免两条并行的 active 会话
+    // 本周已经有别的天的训练没结束：不让开新的，避免两条并行的 active 会话。
+    // 但方案被重新导入后，旧会话的 dayPlanId 已经不存在，那种「幽灵会话」不该挡路。
+    const aliveDayIds = new Set(data.plan.days.map((d) => d.id))
     const other = data.sessions.find(
-      (s) => s.weekKey === wk && s.status === 'active' && s.dayPlanId !== day.id,
+      (s) =>
+        s.weekKey === wk &&
+        s.status === 'active' &&
+        s.dayPlanId !== day.id &&
+        aliveDayIds.has(s.dayPlanId),
     )
     if (other) {
       setPickerOpen(false)
-      showToast(`${WEEKDAY_LABEL[other.snapshot.weekday]}的训练还没结束，先退出它再换`)
+      showToast(`「${other.snapshot.dayTitle}」还没结束，先退出它再换`)
       return
     }
     const session = createSession(data.plan, day, data.settings, wk)
