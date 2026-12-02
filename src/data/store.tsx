@@ -360,6 +360,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showToast(kind === 'gif' ? 'GIF 已移除' : '底图已移除')
   }, [showToast])
 
+  /**
+   * 息屏/切后台再回来时重刷素材。
+   * 原因：Android WebView 在屏幕熄灭后可能丢失 GPU 上下文，
+   * 带 filter/opacity 的底图层不会自动重新栅格化；重建一次 blob URL
+   * 能强制样式变更 → 触发重绘。顺带覆盖 blob URL 失效的情况。
+   */
+  const reapplyAssets = useCallback(async () => {
+    const [bg, gif] = await Promise.all([loadAsset('bg'), loadAsset('gif')])
+    if (bg) {
+      const url = URL.createObjectURL(bg)
+      const old = urlsRef.current.bg
+      urlsRef.current.bg = url
+      setBgUrl(url)
+      if (old) window.setTimeout(() => URL.revokeObjectURL(old), 2000)
+    }
+    if (gif) {
+      const url = URL.createObjectURL(gif)
+      const old = urlsRef.current.gif
+      urlsRef.current.gif = url
+      setGifUrl(url)
+      if (old) window.setTimeout(() => URL.revokeObjectURL(old), 2000)
+    }
+    applyTheme(dataRef.current.settings.personalization)
+  }, [])
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void reapplyAssets()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('pageshow', onVisible)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('pageshow', onVisible)
+    }
+  }, [reapplyAssets])
+
   const saveSession = useCallback(async (session: Session) => {
     const current = dataRef.current
     const exists = current.sessions.some((s) => s.id === session.id)

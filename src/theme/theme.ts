@@ -90,7 +90,8 @@ export function applyTheme(p: Personalization): void {
   root.setProperty('--btn-text', b < 0.55 ? '#ffffff' : '#ffffff')
 
   root.setProperty('--bg-opacity', String(Math.max(0, Math.min(1, p.bgOpacity / 100))))
-  root.setProperty('--bg-blur', `${p.bgBlur}px`)
+  // 模糊为 0 时必须用 none：blur(0px) 也会创建合成层，部分机型息屏恢复后不重新栅格化
+  root.setProperty('--bg-filter', p.bgBlur > 0 ? `blur(${p.bgBlur}px)` : 'none')
 }
 
 /** 设置背景图（传 null 清除） */
