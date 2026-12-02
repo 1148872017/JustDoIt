@@ -169,6 +169,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     soundStyle: ['beep', 'wood', 'bell', 'digital', 'soft'].includes(obj.soundStyle)
       ? obj.soundStyle
       : DEFAULT_SETTINGS.soundStyle,
+    soundVolume: clamp(Math.round(num(obj.soundVolume, 80)), 0, 100),
     weekResetHour: clamp(Math.round(num(obj.weekResetHour, 6)), 0, 23),
     keepAwakeOnTrain: obj.keepAwakeOnTrain === true,
     personalization: {

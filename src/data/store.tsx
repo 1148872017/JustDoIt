@@ -6,6 +6,7 @@ import type { DayPlan, Personalization, Plan, PlanBackup, Session, Settings } fr
 import { DEFAULT_SETTINGS, emptyPlan } from '../domain/types'
 import { uid } from '../import/raw'
 import { applyBackgroundImage, applyTheme } from '../theme/theme'
+import { setSoundVolume } from '../platform/sound'
 import { buildBackup, backupFilename, parseBackup, mergeBackup } from './transfer'
 import { downloadBlob } from '../import/template'
 import { saveHint } from '../platform/saveFile'
@@ -112,6 +113,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       alive = false
     }
   }, [])
+
+  /* 提示音音量跟随设置 */
+  useEffect(() => {
+    setSoundVolume(data.settings.soundVolume)
+  }, [data.settings.soundVolume])
 
   /* 主题 + 底图应用 */
   useEffect(() => {

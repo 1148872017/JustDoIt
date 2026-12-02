@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react'
 import { useApp } from '../../data/store'
-import { Segmented, Toggle, Modal } from '../../ui/components'
+import { Segmented, Toggle, Modal, Slider } from '../../ui/components'
 import { buildTemplateMarkdown, buildTemplateWorkbook, downloadBlob } from '../../import/template'
 import { saveHint, saveLocationHint } from '../../platform/saveFile'
 import { storage } from '../../data/storage'
@@ -149,6 +149,23 @@ export function SettingsPage({
               </option>
             ))}
           </select>
+        </div>
+
+        <div
+          className="setting-item"
+          style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8, opacity: s.soundOn ? 1 : 0.45 }}
+        >
+          <div className="row">
+            <div>
+              <div className="label">提示音音量</div>
+              <div className="desc">手机上按「媒体音量」调节才是真正生效的那个</div>
+            </div>
+          </div>
+          <Slider
+            value={s.soundVolume}
+            min={0}
+            onChange={(v) => void updateSettings({ soundVolume: v })}
+          />
         </div>
         <div className="setting-item">
           <div>

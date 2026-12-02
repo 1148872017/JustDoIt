@@ -91,6 +91,8 @@ export interface Settings {
   soundOn: boolean
   /** 提示音风格 */
   soundStyle: SoundStyle
+  /** 提示音音量 0-100 */
+  soundVolume: number
   /** 每周进度重置时刻（0–23 点整），默认 6 = 周一 06:00 */
   weekResetHour: number
   /** 训练中保持屏幕常亮，默认关 */
@@ -139,6 +141,7 @@ export const DEFAULT_SETTINGS: Settings = {
   leadInSec: 3,
   soundOn: false,
   soundStyle: 'beep',
+  soundVolume: 80,
   weekResetHour: 6,
   keepAwakeOnTrain: false,
   personalization: DEFAULT_PERSONALIZATION,
