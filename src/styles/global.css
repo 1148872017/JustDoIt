@@ -2130,3 +2130,12 @@ select:focus {
 .day-pick .dp-count:only-child {
   color: var(--muted-2);
 }
+
+/* 退出训练弹窗：三个动作竖排，避免挤成一行 */
+.modal-actions.stack {
+  flex-direction: column;
+  gap: 8px;
+}
+.modal-actions.stack .btn {
+  width: 100%;
+}

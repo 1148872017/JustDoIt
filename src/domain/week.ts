@@ -66,3 +66,13 @@ export function formatResetHour(hour: number): string {
 export function resetLabel(hour: number): string {
   return `周一 ${formatResetHour(hour)}`
 }
+
+/**
+ * 某个时刻属于哪个「训练日」，格式 YYYY-M-D。
+ * 用于判断一条训练会话是不是今天开的——跨天之后旧会话就该收尾了。
+ */
+export function trainingDayKey(ts: number | Date, resetHour: number = DEFAULT_RESET_HOUR): string {
+  const d = new Date(ts instanceof Date ? ts.getTime() : ts)
+  d.setHours(d.getHours() - resetHourOf(resetHour))
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`
+}

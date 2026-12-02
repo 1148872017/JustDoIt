@@ -3,7 +3,7 @@ import { useApp } from './data/store'
 import type { DayPlan, Session, Weekday } from './domain/types'
 import { WEEKDAY_LABEL } from './domain/types'
 import { createSession } from './domain/session'
-import { weekKeyOf, trainingWeekdayOf } from './domain/week'
+import { weekKeyOf, trainingWeekdayOf, trainingDayKey } from './domain/week'
 import { TodayPage } from './ui/pages/TodayPage'
 import { WeekPage } from './ui/pages/WeekPage'
 import { SettingsPage } from './ui/pages/SettingsPage'
@@ -33,7 +33,7 @@ const TABS: Array<{ key: Tab; label: string; icon: string }> = [
 ]
 
 export default function App() {
-  const { data, ready, toast, saveSession, activeSessionFor, showToast, bgUrl } = useApp()
+  const { data, ready, toast, saveSession, activeSessionFor, showToast, bgUrl, sweepStaleSessions } = useApp()
   const [stack, setStack] = useState<Route[]>([{ name: 'today' }])
   const [pickerOpen, setPickerOpen] = useState(false)
   const route = stack[stack.length - 1]
@@ -51,15 +51,18 @@ export default function App() {
       push({ name: 'train', session: existing })
       return
     }
-    // 本周已经有别的天的训练没结束：不让开新的，避免两条并行的 active 会话。
-    // 但方案被重新导入后，旧会话的 dayPlanId 已经不存在，那种「幽灵会话」不该挡路。
+    // 先把跨天的旧会话收尾，再判断是否还有「今天」的会话没结束。
+    const swept = await sweepStaleSessions()
+    const sessions = swept ?? data.sessions
+    const todayKey = trainingDayKey(Date.now(), data.settings.weekResetHour)
     const aliveDayIds = new Set(data.plan.days.map((d) => d.id))
-    const other = data.sessions.find(
+    const other = sessions.find(
       (s) =>
-        s.weekKey === wk &&
         s.status === 'active' &&
         s.dayPlanId !== day.id &&
-        aliveDayIds.has(s.dayPlanId),
+        aliveDayIds.has(s.dayPlanId) &&
+        // 只有「今天开的」才算冲突；昨天的会话已经自动收尾了
+        trainingDayKey(s.startedAt, data.settings.weekResetHour) === todayKey,
     )
     if (other) {
       setPickerOpen(false)

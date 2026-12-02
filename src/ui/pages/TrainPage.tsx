@@ -274,6 +274,22 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     onExit(false)
   }
 
+  /** 结束本次训练：把当前进度定格并标记为已结束 */
+  const confirmFinish = () => {
+    haptics.stop()
+    setExitConfirm(false)
+    const records = toRecords(stateRef.current, session.id)
+    const anyDone = records.some((r) => r.status === 'done')
+    const next: Session = {
+      ...session,
+      status: anyDone ? 'finished' : 'abandoned',
+      endedAt: Date.now(),
+      records,
+      runtime: null,
+    }
+    void saveSession(next).then(() => onExit(true))
+  }
+
   /* 浮层统一挂在最外层：阶段切换（比如休息到点）时弹窗不会被卸载 */
   const overlays = (
     <>
@@ -315,14 +331,24 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
         </Overlay>
       )}
 
-      <Modal open={exitConfirm} title="退出训练？" onClose={() => setExitConfirm(false)}>
-        <div className="body">退出后本次进度会保留，下次可以继续。</div>
-        <div className="modal-actions">
-          <button className="btn secondary" onClick={() => setExitConfirm(false)}>
-            继续训练
+      <Modal open={exitConfirm} title="结束本次训练？" onClose={() => setExitConfirm(false)}>
+        <div className="body">
+          <div>
+            <strong>暂时退出</strong>：进度保留，下次可以接着练
+          </div>
+          <div style={{ marginTop: 6 }}>
+            <strong>结束训练</strong>：本次收尾，进度定格在已完成的部分
+          </div>
+        </div>
+        <div className="modal-actions stack">
+          <button className="btn primary" onClick={confirmFinish}>
+            结束训练
           </button>
-          <button className="btn primary" onClick={confirmExit}>
-            退出
+          <button className="btn secondary" onClick={confirmExit}>
+            暂时退出
+          </button>
+          <button className="btn ghost" onClick={() => setExitConfirm(false)}>
+            继续训练
           </button>
         </div>
       </Modal>

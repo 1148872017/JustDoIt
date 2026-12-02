@@ -128,7 +128,7 @@ export function TodayPage({
             ) : (
               <>
                 <button className="btn primary" onClick={() => onStart(day)}>
-                  {session ? '继续训练' : '开始训练'}
+                  {session?.status === 'active' ? '继续训练' : '开始训练'}
                 </button>
                 <div className="hint">
                   {otherActive

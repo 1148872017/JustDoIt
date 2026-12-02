@@ -6,6 +6,7 @@ import type { DayPlan, Personalization, Plan, PlanBackup, Session, Settings } fr
 import { DEFAULT_SETTINGS, emptyPlan } from '../domain/types'
 import { uid } from '../import/raw'
 import { applyBackgroundImage, applyTheme } from '../theme/theme'
+import { trainingDayKey } from '../domain/week'
 import { setSoundVolume } from '../platform/sound'
 import { buildBackup, backupFilename, parseBackup, mergeBackup } from './transfer'
 import { downloadBlob } from '../import/template'
@@ -53,6 +54,8 @@ interface AppContextValue {
   uploadAsset: (kind: AssetKind, file: File) => Promise<boolean>
   clearAsset: (kind: AssetKind) => Promise<void>
   recoverAsset: (kind: AssetKind) => Promise<boolean>
+  /** 把跨天的未结束会话收尾，返回最新列表（无变化时返回 null） */
+  sweepStaleSessions: () => Promise<Session[] | null>
   /** 导出全部结构化数据为 JSON 文件 */
   exportData: () => Promise<void>
   /** 导入备份：merge 追加 / replace 覆盖 */
@@ -85,6 +88,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const refresh = useCallback(async () => {
     const next = await loadAll()
     setData(next)
+    dataRef.current = next
+    // 启动时先把跨天的旧会话收尾
+    void sweepStaleSessions()
     setReady(true)
   }, [])
 
@@ -248,6 +254,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await storage.savePlans(plans, activePlanId)
     setData({ ...current, plans, activePlanId, plan })
     return true
+  }, [])
+
+  /**
+   * 跨天收尾：不是「今天」开的未结束会话，一律标记为已结束。
+   * 否则昨天练到一半的会话会一直挂着，既拦着今天的新训练，进度也停在旧状态。
+   */
+  const sweepStaleSessions = useCallback(async (): Promise<Session[] | null> => {
+    const cur = dataRef.current
+    if (!cur) return null
+    const now = Date.now()
+    const hour = cur.settings.weekResetHour
+    const todayKey = trainingDayKey(now, hour)
+    const stale = cur.sessions.filter(
+      (s) => s.status === 'active' && trainingDayKey(s.startedAt, hour) !== todayKey,
+    )
+    if (!stale.length) return null
+
+    const ids = new Set(stale.map((s) => s.id))
+    const sessions = cur.sessions.map((s) =>
+      ids.has(s.id) ? { ...s, status: 'finished' as const, endedAt: now, runtime: null } : s,
+    )
+    await storage.saveSessions(sessions)
+    setData((d) => (d ? { ...d, sessions } : d))
+    return sessions
   }, [])
 
   const exportData = useCallback(async () => {
@@ -488,6 +518,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       uploadAsset,
       clearAsset,
       recoverAsset,
+      sweepStaleSessions,
       exportData,
       importData,
     }),
@@ -514,6 +545,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       uploadAsset,
       clearAsset,
       recoverAsset,
+      sweepStaleSessions,
       exportData,
       importData,
     ],

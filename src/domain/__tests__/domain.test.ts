@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { parseScheme, parseRest, parseSubstitutes, parseWeekday } from '../scheme'
-import { weekKeyOf, trainingWeekdayOf, nextResetAt } from '../week'
+import { weekKeyOf, trainingWeekdayOf, nextResetAt, trainingDayKey } from '../week'
 import {
   begin,
   completeSet,
@@ -597,5 +597,24 @@ describe('日界：默认自然日（0 点换天）', () => {
   it('已经存成「版本2 + 6点」的老数据也会被修（真实用户场景）', () => {
     const s = sanitizeSettings({ weekResetHour: 6, settingsVersion: 2 })
     expect(s.weekResetHour).toBe(0)
+  })
+})
+
+describe('训练日归属（跨天收尾用）', () => {
+  it('周三 22:00 与周四 00:01 属于不同的训练日', () => {
+    const wed = new Date(2026, 11, 2, 22, 0, 0)
+    const thu = new Date(2026, 11, 3, 0, 1, 0)
+    expect(trainingDayKey(wed, 0)).not.toBe(trainingDayKey(thu, 0))
+  })
+
+  it('同一天内的不同时刻属于同一训练日', () => {
+    const a = new Date(2026, 11, 3, 0, 1, 0)
+    const b = new Date(2026, 11, 3, 23, 59, 0)
+    expect(trainingDayKey(a, 0)).toBe(trainingDayKey(b, 0))
+  })
+
+  it('设了 6 点时，凌晨 3 点仍算前一天', () => {
+    const d = new Date(2026, 11, 3, 3, 0, 0)
+    expect(trainingDayKey(d, 6)).toBe(trainingDayKey(new Date(2026, 11, 2, 20, 0, 0), 6))
   })
 })
