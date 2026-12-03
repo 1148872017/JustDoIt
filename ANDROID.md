@@ -22,7 +22,7 @@ Android 工程已生成在 `android/`，Web 产物已同步，插件（`@capacit
 
 ### 1. 打开工程
 
-Android Studio → Open → 选 `D:\AI_Workspace\JustDoIt\android` → Trust Project。
+Android Studio → Open → 选 `D:\AI_Workspace\Project\JustDoIt\android` → Trust Project。
 
 ### 2. 把 Gradle JDK 指到 17
 

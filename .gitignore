@@ -15,3 +15,6 @@ android/app/src/main/assets/capacitor.config.json
 # 构建产物
 *.apk
 *.log
+
+# vite 转译配置文件时产生的临时文件（含本机绝对路径）
+vite.config.ts.timestamp-*
