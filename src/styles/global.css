@@ -32,6 +32,26 @@ body,
   margin: 0;
 }
 
+/*
+ * 当成原生 App 用：默认禁止选中文本。
+ * 否则长按会触发划词、复制手柄和震动，很像网页而不是应用。
+ * 输入类元素单独放开，否则没法编辑。
+ */
+* {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+input,
+textarea,
+[contenteditable='true'],
+.selectable {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
 body {
   background: #050506;
   color: var(--text);
