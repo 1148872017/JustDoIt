@@ -24,7 +24,7 @@ let volume = 0.8
 /** 设置页的音量滑杆调用；0–100 */
 export function setSoundVolume(v: number): void {
   volume = Math.max(0, Math.min(1, v / 100))
-  if (master) master.gain.value = volume
+  if (master) master.gain.value = volume * 2
 }
 
 function getCtx(): AudioContext | null {
@@ -37,14 +37,15 @@ function getCtx(): AudioContext | null {
     if (ctx.state === 'suspended') void ctx.resume()
     if (!master) {
       master = ctx.createGain()
-      master.gain.value = volume
-      // 压缩器：拉满音量时压住峰值，听感更响但不破
+      // 主增益允许超过 1：手机小喇叭本来就不够响，靠后面的限幅兜底
+      master.gain.value = volume * 2
+      // 压缩器只做「限幅」：阈值接近 0dB，只有冲顶时才压，不牺牲日常响度
       comp = ctx.createDynamicsCompressor()
-      comp.threshold.value = -16
-      comp.knee.value = 10
-      comp.ratio.value = 8
-      comp.attack.value = 0.002
-      comp.release.value = 0.12
+      comp.threshold.value = -2
+      comp.knee.value = 2
+      comp.ratio.value = 4
+      comp.attack.value = 0.001
+      comp.release.value = 0.08
       master.connect(comp)
       comp.connect(ctx.destination)
     }
@@ -95,7 +96,9 @@ function voice(
   opts: { freq: number; to?: number; dur: number; type: Wave; gain: number; at?: number },
 ): void {
   tone(ac, opts)
-  tone(ac, { ...opts, freq: opts.freq * 2, gain: opts.gain * 0.45 })
+  // 高八度 + 十二度泛音：手机小喇叭对 2~4kHz 最敏感，纯正弦听起来很"闷"
+  tone(ac, { ...opts, freq: opts.freq * 2, gain: opts.gain * 0.5 })
+  tone(ac, { ...opts, freq: opts.freq * 3, gain: opts.gain * 0.22 })
 }
 
 /** 倒计时最后一秒的「嘟」 */
@@ -104,20 +107,20 @@ export function playTick(style: SoundStyle): void {
   if (!ac || volume <= 0) return
   switch (style) {
     case 'wood':
-      tone(ac, { freq: 560, to: 220, dur: 0.1, type: 'triangle', gain: 0.85 })
+      tone(ac, { freq: 560, to: 220, dur: 0.11, type: 'triangle', gain: 1 })
       break
     case 'bell':
-      voice(ac, { freq: 1180, dur: 0.28, type: 'sine', gain: 0.7 })
+      voice(ac, { freq: 1180, dur: 0.3, type: 'sine', gain: 0.85 })
       break
     case 'digital':
-      tone(ac, { freq: 1200, dur: 0.06, type: 'square', gain: 0.5 })
+      tone(ac, { freq: 1200, dur: 0.07, type: 'square', gain: 0.7 })
       break
     case 'soft':
-      tone(ac, { freq: 660, dur: 0.14, type: 'sine', gain: 0.45 })
+      tone(ac, { freq: 660, dur: 0.15, type: 'sine', gain: 0.6 })
       break
     case 'beep':
     default:
-      voice(ac, { freq: 880, dur: 0.11, type: 'sine', gain: 0.75 })
+      voice(ac, { freq: 880, dur: 0.12, type: 'sine', gain: 0.95 })
       break
   }
 }
@@ -130,21 +133,21 @@ export function playAlarm(style: SoundStyle, times = 3): void {
     const at = i * 0.24
     switch (style) {
       case 'wood':
-        tone(ac, { freq: 520, to: 210, dur: 0.11, type: 'triangle', gain: 0.9, at })
+        tone(ac, { freq: 520, to: 210, dur: 0.12, type: 'triangle', gain: 1, at })
         break
       case 'bell':
-        voice(ac, { freq: 1180, dur: 0.34, type: 'sine', gain: 0.75, at })
+        voice(ac, { freq: 1180, dur: 0.36, type: 'sine', gain: 0.9, at })
         break
       case 'digital':
-        tone(ac, { freq: 1240, dur: 0.07, type: 'square', gain: 0.55, at })
-        tone(ac, { freq: 930, dur: 0.07, type: 'square', gain: 0.55, at: at + 0.09 })
+        tone(ac, { freq: 1240, dur: 0.08, type: 'square', gain: 0.75, at })
+        tone(ac, { freq: 930, dur: 0.08, type: 'square', gain: 0.75, at: at + 0.09 })
         break
       case 'soft':
-        tone(ac, { freq: 660, dur: 0.16, type: 'sine', gain: 0.5, at })
+        tone(ac, { freq: 660, dur: 0.17, type: 'sine', gain: 0.65, at })
         break
       case 'beep':
       default:
-        voice(ac, { freq: 880, dur: 0.12, type: 'sine', gain: 0.8, at })
+        voice(ac, { freq: 880, dur: 0.13, type: 'sine', gain: 1, at })
         break
     }
   }

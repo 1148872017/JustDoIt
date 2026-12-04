@@ -32,6 +32,7 @@ import { Ring, TagChip, Modal, Overlay } from '../../ui/components'
 import { useApp } from '../../data/store'
 import { haptics, keepAwake } from '../../platform/native'
 import { playTick, playAlarm, primeAudio } from '../../platform/sound'
+import { scheduleCountdown, cancelCountdown, ensureNotifyPermission } from '../../platform/notify'
 import { pushBackHandler } from '../../platform/backButton'
 
 const DONE_GUARD_MS = 300
@@ -119,6 +120,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
 
     if (prev === 'SET_TIMEUP' && state.phase !== 'SET_TIMEUP') haptics.stop()
 
+    void cancelCountdown()
     if (state.phase === 'SET_TIMEUP') {
       if (settings.vibrateOnTimeUp) haptics.startContinuous()
       if (settings.soundOn) playAlarm(settings.soundStyle, 3)
@@ -173,6 +175,33 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   }, [state, session, saveSession])
 
   const ex = currentExercise(state)
+
+  /* 后台响铃只能靠通知：WebView 切后台后定时器暂停，playAlarm 不会执行 */
+  const notifyPlan = useMemo(() => {
+    const name = ex?.name ?? ''
+    const setLabel = `第 ${state.setIndex + 1} / ${ex?.sets ?? 1} 组`
+    if (state.phase === 'SET_TIMING' && state.timingPausedAt === null && state.timingEndAt) {
+      return { at: state.timingEndAt, title: '动作时间到', body: `「${name}」${setLabel}完成，该休息了` }
+    }
+    if ((state.phase === 'REST' || state.phase === 'TRANSITION_REST') && state.restEndAt) {
+      return { at: state.restEndAt, title: '休息结束', body: `该练「${name}」${setLabel}了` }
+    }
+    if (state.phase === 'SET_LEADIN' && state.leadInEndAt) {
+      return { at: state.leadInEndAt, title: '准备开始', body: `「${name}」${setLabel}` }
+    }
+    return null
+  }, [state.phase, state.timingEndAt, state.timingPausedAt, state.restEndAt, state.leadInEndAt, ex?.name, ex?.sets, state.setIndex])
+
+  useEffect(() => {
+    if (!notifyPlan) {
+      void cancelCountdown()
+      return
+    }
+    void scheduleCountdown(notifyPlan)
+  }, [notifyPlan?.at, notifyPlan?.title, notifyPlan?.body])
+
+  /* 退出训练时清掉待发通知 */
+  useEffect(() => () => void cancelCountdown(), [])
   const total = totalSets(state)
   const done = doneSets(state)
   const skipped = skippedSets(state)
@@ -219,6 +248,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
 
   const onBegin = useCallback(() => {
     primeAudio()
+    void ensureNotifyPermission()
     haptics.tap(20)
     setState((s) => begin(s, Date.now()))
   }, [])
@@ -500,22 +530,34 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     // 训练段最后一组做完、接下来是拉伸：给一个明确的「可以先去休息」提示
     const prevTag = state.exercises[state.exIndex - 1]?.tag
     const toStretch = isTransition && ex.tag === '拉伸' && prevTag === '训练'
+    // 热身结束、正式训练开始：给个心理准备
+    const toWorkout = isTransition && ex.tag === '训练' && prevTag === '热身'
+    const showNotice = toStretch || toWorkout
     return (
       <div className="train">
         {header}
-        <div className={`rest-wrap ${toStretch ? 'to-stretch' : ''}`}>
-          {toStretch ? (
-            <div className="stretch-notice">
-              <div className="sn-title">训练部分完成 💪</div>
-              <div className="sn-body">
-                接下来是<strong>拉伸</strong>。可以先退出训练歇一会儿，回来再做——进度会保留。
+        <div className={`rest-wrap ${showNotice ? 'to-stretch' : ''}`}>
+          {showNotice ? (
+            toStretch ? (
+              <div className="stretch-notice">
+                <div className="sn-title">训练部分完成 💪</div>
+                <div className="sn-body">
+                  接下来是<strong>拉伸</strong>。可以先退出训练歇一会儿，回来再做——进度会保留。
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="stretch-notice is-workout">
+                <div className="sn-title">热身完成 🔥</div>
+                <div className="sn-body">
+                  接下来是<strong>正式训练</strong>，准备好了吗？
+                </div>
+              </div>
+            )
           ) : (
             <div className="label">{isTransition ? '动作间过渡' : '组间休息'}</div>
           )}
-          <Ring ratio={restRatio} size={toStretch ? 172 : 232} stroke={12}>
-            <div className="rest-clock" style={toStretch ? { fontSize: 34 } : undefined}>
+          <Ring ratio={restRatio} size={showNotice ? 172 : 232} stroke={12}>
+            <div className="rest-clock" style={showNotice ? { fontSize: 34 } : undefined}>
               {formatClock(restRemaining)}
             </div>
           </Ring>
@@ -538,6 +580,10 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
               继续拉伸
             </button>
           </div>
+        ) : toWorkout ? (
+          <button className="btn primary" onClick={() => setState((s) => skipRest(s, Date.now()))}>
+            开始正式训练
+          </button>
         ) : (
           <button className="btn primary" onClick={() => setState((s) => skipRest(s, Date.now()))}>
             跳过休息
@@ -590,6 +636,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   const extraForSet = ex.setExtra[state.setIndex] || 0
   // 第一个拉伸动作（前面一个动作是训练）
   const isFirstStretch = ex.tag === '拉伸' && state.exercises[state.exIndex - 1]?.tag === '训练'
+  const isFirstWorkout = ex.tag === '训练' && state.exercises[state.exIndex - 1]?.tag === '热身'
 
   const cuesBlock = ex.cues ? (
     <>
@@ -641,6 +688,9 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
           <div className="stretch-banner">
             训练已完成 · 接下来是拉伸，累了可以先退出休息，回来继续
           </div>
+        )}
+        {isFirstWorkout && (
+          <div className="stretch-banner is-workout">热身完成 · 正式训练开始，注意动作质量</div>
         )}
         {gifMode ? (
           <>
