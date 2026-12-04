@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useApp } from '../../data/store'
-import type { Exercise, Plan, Substitute, Tag, Weekday } from '../../domain/types'
+import type { Exercise, Metric, Plan, Substitute, Tag, Weekday } from '../../domain/types'
 import { TAGS, TAG_META, WEEKDAY_LABEL } from '../../domain/types'
-import { parseRest, parseScheme } from '../../domain/scheme'
+import { buildScheme, canUseForm, parseRest, parseScheme } from '../../domain/scheme'
 import { buildExercise, uid } from '../../import/raw'
-import { BackFab } from '../components'
+import { BackFab, Segmented, Toggle } from '../components'
 
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T
 
@@ -26,6 +26,9 @@ export function EditorPage({ weekday, onBack }: { weekday: Weekday; onBack: () =
     fn(next)
     void savePlan(next)
   }
+
+  /** 显式切到文本框的动作（默认由 canUseForm 决定） */
+  const [textModeFor, setTextModeFor] = useState<Record<string, boolean>>({})
 
   const updateExercise = (id: string, patch: Partial<Exercise> & { scheme?: string }) => {
     const { scheme, ...rest } = patch
@@ -209,15 +212,125 @@ export function EditorPage({ weekday, onBack }: { weekday: Weekday; onBack: () =
                   </div>
                   <div className="full">
                     <label>方案</label>
-                    <input
-                      value={ex.rawScheme}
-                      onChange={(e) => updateExercise(ex.id, { scheme: e.target.value })}
-                      placeholder="15次×4组 / 保持35秒×2组 / 每侧20秒×3组"
-                    />
-                    <div className="field-help">
-                      次数型写「次数×组数」，计时型写「时长×组数」；单侧动作在末尾加「（每侧）」
-                    </div>
-                    <ParsePreview scheme={ex.rawScheme} />
+                    {(textModeFor[ex.id] ?? !canUseForm(ex.rawScheme)) ? (
+                      <>
+                        <input
+                          value={ex.rawScheme}
+                          onChange={(e) => updateExercise(ex.id, { scheme: e.target.value })}
+                          placeholder="15次×4组 / 保持35秒×2组 / 每侧20秒×3组"
+                        />
+                        <div className="field-help">
+                          次数型写「次数×组数」，计时型写「时长×组数」；单侧动作在末尾加「（每侧）」
+                        </div>
+                        <ParsePreview scheme={ex.rawScheme} />
+                        {canUseForm(ex.rawScheme) && (
+                          <button
+                            className="link-inline"
+                            onClick={() => setTextModeFor((m) => ({ ...m, [ex.id]: false }))}
+                          >
+                            改用表单填写
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <Segmented
+                          value={ex.metric}
+                          options={[
+                            { value: 'reps', label: '次数' },
+                            { value: 'duration', label: '计时' },
+                          ]}
+                          onChange={(v) =>
+                            updateExercise(ex.id, {
+                              scheme: buildScheme({
+                                metric: v as Metric,
+                                value: ex.value,
+                                unitLabel: ex.unitLabel,
+                                sets: ex.sets,
+                                perSide: ex.perSide,
+                              }),
+                            })
+                          }
+                        />
+                        <div className="scheme-inputs">
+                          <input
+                            type="number"
+                            min={1}
+                            inputMode="numeric"
+                            value={ex.value}
+                            onChange={(e) =>
+                              updateExercise(ex.id, {
+                                scheme: buildScheme({
+                                  metric: ex.metric,
+                                  value: Number(e.target.value) || 1,
+                                  unitLabel: ex.unitLabel,
+                                  sets: ex.sets,
+                                  perSide: ex.perSide,
+                                }),
+                              })
+                            }
+                          />
+                          <span className="sf-unit">{ex.metric === 'duration' ? '秒' : ex.unitLabel}</span>
+                          <span className="sf-x">×</span>
+                          <input
+                            type="number"
+                            min={1}
+                            inputMode="numeric"
+                            value={ex.sets}
+                            onChange={(e) =>
+                              updateExercise(ex.id, {
+                                scheme: buildScheme({
+                                  metric: ex.metric,
+                                  value: ex.value,
+                                  unitLabel: ex.unitLabel,
+                                  sets: Number(e.target.value) || 1,
+                                  perSide: ex.perSide,
+                                }),
+                              })
+                            }
+                          />
+                          <span className="sf-unit">组</span>
+                        </div>
+                        <div className="scheme-side">
+                          <span>单侧（左右各做一遍）</span>
+                          <Toggle
+                            checked={ex.perSide}
+                            onChange={(v) =>
+                              updateExercise(ex.id, {
+                                scheme: buildScheme({
+                                  metric: ex.metric,
+                                  value: ex.value,
+                                  unitLabel: ex.unitLabel,
+                                  sets: ex.sets,
+                                  perSide: v,
+                                }),
+                              })
+                            }
+                          />
+                        </div>
+                        <div className="scheme-preview">
+                          ={' '}
+                          {buildScheme({
+                            metric: ex.metric,
+                            value: ex.value,
+                            unitLabel: ex.unitLabel,
+                            sets: ex.sets,
+                            perSide: ex.perSide,
+                          })}
+                          {ex.metric === 'duration' && ex.value >= 120 && (
+                            <span className="sf-extra">
+                              （{Math.floor(ex.value / 60)} 分{ex.value % 60 ? ' ' + (ex.value % 60) + ' 秒' : ''}）
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          className="link-inline"
+                          onClick={() => setTextModeFor((m) => ({ ...m, [ex.id]: true }))}
+                        >
+                          改为手动填写
+                        </button>
+                      </>
+                    )}
                   </div>
                   <div className="full">
                     <label>动作要领</label>

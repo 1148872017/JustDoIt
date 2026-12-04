@@ -1,5 +1,6 @@
-import React, { useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useApp } from '../../data/store'
+import { pushBackHandler } from '../../platform/backButton'
 import { Segmented, Toggle, Modal, Slider } from '../../ui/components'
 import { buildTemplateMarkdown, buildTemplateWorkbook, downloadBlob } from '../../import/template'
 import { saveHint, saveLocationHint } from '../../platform/saveFile'
@@ -18,6 +19,14 @@ function fmtTime(ts: number): string {
   return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
+const SECTION_TITLE: Record<'root' | 'training' | 'alert' | 'data' | 'about', string> = {
+  root: '设置',
+  training: '训练',
+  alert: '提醒',
+  data: '数据与方案',
+  about: '关于',
+}
+
 export function SettingsPage({
   onImport,
   onPersonalize,
@@ -28,6 +37,7 @@ export function SettingsPage({
   onPlans: () => void
 }) {
   const { data, updateSettings, restoreBackup, refresh, showToast, exportData, importData } = useApp()
+  const [section, setSection] = useState<'root' | 'training' | 'alert' | 'data' | 'about'>('root')
   const [diagOpen, setDiagOpen] = useState(false)
   const [diagText, setDiagText] = useState('检测中…')
   const s = data.settings
@@ -52,6 +62,15 @@ export function SettingsPage({
     showToast('已清空训练数据')
   }
 
+  /* 二级页：物理返回先回设置根目录，而不是直接退出设置 */
+  useEffect(() => {
+    if (section === 'root') return
+    return pushBackHandler(() => {
+      setSection('root')
+      return true
+    })
+  }, [section])
+
   const exportTemplate = async (kind: 'xlsx' | 'md') => {
     const res =
       kind === 'xlsx'
@@ -68,21 +87,50 @@ export function SettingsPage({
     <div className="screen with-tabbar">
       <div className="topbar">
         <div>
-          <div className="sub">JustDoIt</div>
-          <h1>设置</h1>
+          <div className="sub">{section === 'root' ? 'JustDoIt' : '设置'}</div>
+          <h1>{SECTION_TITLE[section]}</h1>
         </div>
+        {section !== 'root' && (
+          <button className="icon-btn" onClick={() => setSection('root')} aria-label="返回">
+            ←
+          </button>
+        )}
       </div>
 
-      <div className="section-title">训练提示</div>
-      <div className="setting-group">
-        <div className="setting-item">
-          <div>
-            <div className="label">动作到点持续震动</div>
-            <div className="desc">开启后「时间到」会持续震动，直到你点完成或 +15s（最多 60 秒）</div>
+      {section === 'root' ? (
+        <>
+          <div className="setting-group" style={{ marginTop: 4 }}>
+            <button className="list-link" onClick={() => setSection('training')}>
+              <span>训练</span>
+              <span className="right">准备倒计时 · 过渡休息 · 不息屏 ›</span>
+            </button>
+            <button className="list-link" onClick={() => setSection('alert')}>
+              <span>提醒</span>
+              <span className="right">震动 · 提示音 · 通知自检 ›</span>
+            </button>
+            <button className="list-link" onClick={onPersonalize}>
+              <span>外观</span>
+              <span className="right">
+                {data.settings.personalization.gifMode ? 'GIF 界面已开' : '主题 · 底图 · 透明度'} ›
+              </span>
+            </button>
+            <button className="list-link" onClick={() => setSection('data')}>
+              <span>数据与方案</span>
+              <span className="right">{data.plans.length} 个方案 · 导入导出 ›</span>
+            </button>
+            <button className="list-link" onClick={() => setSection('about')}>
+              <span>关于</span>
+              <span className="right">{APP_VERSION_LABEL} ›</span>
+            </button>
           </div>
-          <Toggle checked={s.vibrateOnTimeUp} onChange={(v) => void updateSettings({ vibrateOnTimeUp: v })} />
-        </div>
-
+          <div className="hint" style={{ marginTop: 18 }}>
+            数据保存在本机（IndexedDB），不上传任何服务器。
+          </div>
+        </>
+      ) : section === 'training' ? (
+        <>
+          <div className="section-title">训练</div>
+          <div className="setting-group">
         <div className="setting-item">
           <div>
             <div className="label">动作间过渡休息</div>
@@ -114,6 +162,52 @@ export function SettingsPage({
             ]}
             onChange={(v) => void updateSettings({ leadInSec: v })}
           />
+        </div>
+
+        <div className="setting-item">
+          <div>
+            <div className="label">训练中不息屏</div>
+            <div className="desc">开启后训练时保持亮屏；离开应用或退出训练即恢复系统设置</div>
+          </div>
+          <Toggle
+            checked={s.keepAwakeOnTrain}
+            onChange={(v) => void updateSettings({ keepAwakeOnTrain: v })}
+          />
+        </div>
+
+        <div className="setting-item">
+          <div>
+            <div className="label">每日 / 每周切换时刻</div>
+            <div className="desc">
+              当前 {String(s.weekResetHour).padStart(2, '0')}:00 换天 · 现在算
+              {WEEKDAY_LABEL[trainingWeekdayOf(new Date(), s.weekResetHour) as 1]}
+              {s.weekResetHour !== 0 && '（设成 00:00 就是自然日）'}
+            </div>
+          </div>
+          <select
+            value={s.weekResetHour}
+            onChange={(e) => void updateSettings({ weekResetHour: Number(e.target.value) })}
+            style={{ width: 92, padding: '8px 10px', flex: 'none' }}
+          >
+            {Array.from({ length: 24 }, (_, h) => (
+              <option key={h} value={h}>
+                {String(h).padStart(2, '0')}:00
+              </option>
+            ))}
+          </select>
+        </div>
+          </div>
+        </>
+      ) : section === 'alert' ? (
+        <>
+          <div className="section-title">提醒</div>
+          <div className="setting-group">
+        <div className="setting-item">
+          <div>
+            <div className="label">动作到点持续震动</div>
+            <div className="desc">开启后「时间到」会持续震动，直到你点完成或 +15s（最多 60 秒）</div>
+          </div>
+          <Toggle checked={s.vibrateOnTimeUp} onChange={(v) => void updateSettings({ vibrateOnTimeUp: v })} />
         </div>
 
         <div className="setting-item">
@@ -173,17 +267,6 @@ export function SettingsPage({
         </div>
         <div className="setting-item">
           <div>
-            <div className="label">训练中不息屏</div>
-            <div className="desc">开启后训练时保持亮屏；离开应用或退出训练即恢复系统设置</div>
-          </div>
-          <Toggle
-            checked={s.keepAwakeOnTrain}
-            onChange={(v) => void updateSettings({ keepAwakeOnTrain: v })}
-          />
-        </div>
-
-        <div className="setting-item">
-          <div>
             <div className="label">通知自检</div>
             <div className="desc">后台到点提醒不弹时，先点这里看看哪一环没通</div>
           </div>
@@ -200,39 +283,10 @@ export function SettingsPage({
           </button>
         </div>
 
-        <div className="setting-item">
-          <div>
-            <div className="label">每日 / 每周切换时刻</div>
-            <div className="desc">
-              当前 {String(s.weekResetHour).padStart(2, '0')}:00 换天 · 现在算
-              {WEEKDAY_LABEL[trainingWeekdayOf(new Date(), s.weekResetHour) as 1]}
-              {s.weekResetHour !== 0 && '（设成 00:00 就是自然日）'}
-            </div>
           </div>
-          <select
-            value={s.weekResetHour}
-            onChange={(e) => void updateSettings({ weekResetHour: Number(e.target.value) })}
-            style={{ width: 92, padding: '8px 10px', flex: 'none' }}
-          >
-            {Array.from({ length: 24 }, (_, h) => (
-              <option key={h} value={h}>
-                {String(h).padStart(2, '0')}:00
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      <div className="section-title">外观</div>
-      <div className="setting-group">
-        <button className="list-link" onClick={onPersonalize}>
-          <span>个性化</span>
-          <span className="right">
-            {data.settings.personalization.gifMode ? 'GIF 界面已开' : '主题 · 底图 · 透明度'} ›
-          </span>
-        </button>
-      </div>
-
+        </>
+      ) : section === 'data' ? (
+        <>
       <div className="section-title">方案</div>
       <div className="setting-group">
         <button className="list-link" onClick={onPlans}>
@@ -325,6 +379,28 @@ export function SettingsPage({
         <br />
         {APP_VERSION_LABEL} · 周进度按设定的重置时刻自动归零
       </div>
+
+        </>
+      ) : (
+        <>
+          <div className="section-title">关于</div>
+          <div className="setting-group">
+            <div className="list-link" style={{ cursor: 'default' }}>
+              <span>版本</span>
+              <span className="right">{APP_VERSION_LABEL}</span>
+            </div>
+            <div className="list-link" style={{ cursor: 'default' }}>
+              <span>数据位置</span>
+              <span className="right">本机 IndexedDB</span>
+            </div>
+          </div>
+          <div className="hint">
+            JustDoIt · 训练记录器
+            <br />
+            周进度按「每日 / 每周切换时刻」自动归零；所有数据仅保存在本机。
+          </div>
+        </>
+      )}
 
       <Modal
         open={!!confirmRestore}

@@ -20,19 +20,25 @@ fs.mkdirSync(SHOT_DIR, { recursive: true })
 
 const EXEC = process.env.CHROME_PATH || undefined
 
-const PLAN_LEGS = `# 周三：腿日
+// 每天都有同一套动作：用例不依赖「今天星期几」
+const DAYS = ['一', '二', '三', '四', '五', '六', '日']
+const PLAN_LEGS = DAYS.map(
+  (d) => `# 周${d}：腿日
 ### 训练
 | 动作名称 | 方案 | 休息（s） | 动作要领与注意事项 | 临时替换方案 |
 |---|---|---|---|---|
 | 深蹲 | 10次×2组 | 5 | 下放3秒 | |
 | 平板支撑 | 5秒×2组 | 5 | 收紧肚子 | |
-`
-const PLAN_ONE = `# 周三：单动作
+`,
+).join('\n')
+const PLAN_ONE = DAYS.map(
+  (d) => `# 周${d}：单动作
 ### 训练
 | 动作名称 | 方案 | 休息（s） |
 |---|---|---|
 | 深蹲 | 10次×2组 | 5 |
-`
+`,
+).join('\n')
 
 const results = []
 let browser
@@ -190,6 +196,8 @@ async function positive() {
     await importByPaste(page, PLAN_LEGS)
     await page.locator('.tabbar button', { hasText: '设置' }).click()
     await page.waitForTimeout(400)
+    await page.getByRole('button', { name: /数据与方案/ }).click()
+    await page.waitForTimeout(300)
     await page.getByRole('button', { name: /方案库/ }).click()
     await page.waitForTimeout(400)
     const before = await page.locator('.plan-card').count()
@@ -211,7 +219,7 @@ async function positive() {
     const { ctx, page } = await newPage()
     await page.locator('.tabbar button', { hasText: '设置' }).click()
     await page.waitForTimeout(400)
-    await page.getByRole('button', { name: /个性化/ }).click()
+    await page.getByRole('button', { name: /^外观/ }).click()
     await page.waitForTimeout(400)
     const before = await page.evaluate(() =>
       getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),
@@ -232,6 +240,8 @@ async function positive() {
     const { ctx, page } = await newPage()
     await importByPaste(page, PLAN_LEGS)
     await page.locator('.tabbar button', { hasText: '设置' }).click()
+    await page.waitForTimeout(400)
+    await page.getByRole('button', { name: /数据与方案/ }).click()
     await page.waitForTimeout(400)
     const [dl] = await Promise.all([
       page.waitForEvent('download', { timeout: 15000 }),
@@ -276,7 +286,7 @@ async function negative() {
     const { ctx, page } = await newPage()
     await page.locator('.tabbar button', { hasText: '设置' }).click()
     await page.waitForTimeout(300)
-    await page.getByRole('button', { name: /个性化/ }).click()
+    await page.getByRole('button', { name: /^外观/ }).click()
     await page.waitForTimeout(400)
     await page.locator('input[type=file][accept^="image/png"]').setInputFiles(`${OUT}/test.gif`)
     await page.waitForTimeout(800)
@@ -289,7 +299,7 @@ async function negative() {
     const { ctx, page } = await newPage()
     await page.locator('.tabbar button', { hasText: '设置' }).click()
     await page.waitForTimeout(300)
-    await page.getByRole('button', { name: /个性化/ }).click()
+    await page.getByRole('button', { name: /^外观/ }).click()
     await page.waitForTimeout(400)
     await page.locator('input[type=file][accept="image/gif"]').setInputFiles(`${OUT}/big.gif`)
     await page.waitForTimeout(900)
@@ -324,6 +334,8 @@ async function negative() {
     await importByPaste(page, PLAN_ONE)
     await page.locator('.tabbar button', { hasText: '设置' }).click()
     await page.waitForTimeout(400)
+    await page.getByRole('button', { name: /数据与方案/ }).click()
+    await page.waitForTimeout(300)
     await page.getByRole('button', { name: /方案库/ }).click()
     await page.waitForTimeout(400)
     assert((await page.locator('.plan-card').count()) === 1, '应只有一个方案')
@@ -369,6 +381,8 @@ async function exception() {
     fs.writeFileSync(bad, JSON.stringify({ app: 'other-app', plans: [] }))
     await page.locator('.tabbar button', { hasText: '设置' }).click()
     await page.waitForTimeout(400)
+    await page.getByRole('button', { name: /数据与方案/ }).click()
+    await page.waitForTimeout(300)
     await page.locator('input[type=file][accept*="json"]').setInputFiles(bad)
     await page.waitForTimeout(700)
     const toast = await page.locator('.toast').innerText()

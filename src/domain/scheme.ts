@@ -224,3 +224,35 @@ export function schemeTargetLabel(ex: {
   const unit = ex.metric === 'duration' ? '秒' : ex.unitLabel || '次'
   return `${ex.value}${unit}${ex.perSide ? '（每侧）' : ''}`
 }
+
+/** 由结构化字段生成规范文本，例如 15次×4组 / 35秒×2组（每侧） */
+export function buildScheme(input: {
+  metric: Metric
+  value: number
+  unitLabel?: string
+  sets: number
+  perSide: boolean
+}): string {
+  const v = Math.max(1, Math.round(input.value))
+  const sets = Math.max(1, Math.round(input.sets))
+  const unit = input.metric === 'duration' ? '秒' : input.unitLabel || '次'
+  return `${v}${unit}×${sets}组${input.perSide ? '（每侧）' : ''}`
+}
+
+/**
+ * 这句方案能不能用表单表示？
+ * 判断标准：去掉空格、「（每侧）」这类修饰后，它是否就等于表单会生成的文本。
+ * 像「正反各10圈×2组」去掉修饰仍是「正反各10圈×2组」，和「10圈×2组」不同 → 只能用文本框。
+ */
+export function canUseForm(raw: string): boolean {
+  if (!raw.trim()) return true
+  const parsed = parseScheme(raw)
+  if (parsed.value <= 0 || parsed.sets <= 0) return false
+  const strip = (t: string) =>
+    t
+      .replace(/\s/g, '')
+      .replace(/（每侧）|每侧|每边|单侧|每腿|每只|单手|单腿|单臂|左右各/g, '')
+      .replace(/^保持/, '')
+      .replace(/^做/, '')
+  return strip(raw) === strip(buildScheme({ ...parsed, perSide: false }))
+}

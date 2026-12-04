@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react'
 import { useApp } from '../../data/store'
 import { MAX_BG_BYTES, MAX_GIF_BYTES, mbLabel } from '../../data/store'
-import { Slider, Toggle, BackFab, Overlay } from '../components'
+import { Slider, Toggle, BackFab, Modal } from '../components'
 import { THEME_PRESETS, accentOf, bgOf, mix, rgba } from '../../theme/theme'
 
 export function PersonalizePage({ onBack }: { onBack: () => void }) {
@@ -482,11 +482,8 @@ function CropModal({
   }
 
   return (
-    <Overlay>
-      <div className="modal-mask" onClick={onClose}>
-        <div className="modal" onClick={(e) => e.stopPropagation()}>
-          <div className="modal-title">调整显示区域</div>
-          <div className="body">单指拖动、双指缩放，选好点保存</div>
+    <Modal open title="调整显示区域" onClose={onClose}>
+      <div className="body">单指拖动、双指缩放，选好点保存</div>
           <div
             className="crop-frame"
             ref={frameRef}
@@ -529,9 +526,7 @@ function CropModal({
             >
               保存
             </button>
-          </div>
-        </div>
       </div>
-    </Overlay>
+    </Modal>
   )
 }

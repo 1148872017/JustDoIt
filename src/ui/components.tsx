@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Tag } from '../domain/types'
 import { TAG_META } from '../domain/types'
+import { pushBackHandler } from '../platform/backButton'
 
 /**
  * 把浮层挂到 .app 上（而不是页面里）。
@@ -172,6 +173,18 @@ export function Modal({  open,
   children: React.ReactNode
   onClose?: () => void
 }) {
+  /**
+   * 物理返回键：弹窗打开时先关弹窗，而不是直接把整个页面退掉。
+   * 之前只有训练页自己处理，裁切图片那种页面内弹窗按返回会直接跳回设置根目录。
+   */
+  useEffect(() => {
+    if (!open || !onClose) return
+    return pushBackHandler(() => {
+      onClose()
+      return true
+    })
+  }, [open, onClose])
+
   if (!open) return null
   return (
     <Overlay>

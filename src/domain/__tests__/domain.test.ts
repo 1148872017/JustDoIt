@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { parseScheme, parseRest, parseSubstitutes, parseWeekday } from '../scheme'
+import { parseScheme, parseRest, parseSubstitutes, parseWeekday, buildScheme, canUseForm } from '../scheme'
 import { forceGifLoop } from '../../platform/gifLoop'
 import { weekKeyOf, trainingWeekdayOf, nextResetAt, trainingDayKey } from '../week'
 import {
@@ -653,5 +653,24 @@ describe('GIF 循环次数修正', () => {
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])
     const out = await forceGifLoop(new Blob([png], { type: 'image/png' }))
     expect(out.size).toBe(png.length)
+  })
+})
+
+describe('结构化方案生成与表单可用性', () => {
+  it('次数型生成', () => {
+    expect(buildScheme({ metric: 'reps', value: 15, unitLabel: '次', sets: 4, perSide: false })).toBe('15次×4组')
+  })
+  it('计时型生成', () => {
+    expect(buildScheme({ metric: 'duration', value: 35, sets: 2, perSide: true })).toBe('35秒×2组（每侧）')
+  })
+  it.each([
+    ['15次×4组', true],
+    ['保持35秒×2组', true],
+    ['每侧20秒×3组', true],
+    ['10圈×2组', true],
+    ['正反各10圈×2组', false],
+    ['力竭', false],
+  ])('%s 能否用表单表示 → %s', (raw, expected) => {
+    expect(canUseForm(raw as string)).toBe(expected)
   })
 })
