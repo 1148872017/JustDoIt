@@ -7,6 +7,7 @@ import { storage } from '../../data/storage'
 import { countExercises } from '../../import/raw'
 import { trainingWeekdayOf } from '../../domain/week'
 import { SOUND_STYLES, previewSound } from '../../platform/sound'
+import { diagnoseNotifications, sendTestNotification, openExactAlarmSetting } from '../../platform/notify'
 import { WEEKDAY_LABEL } from '../../domain/types'
 import { APP_VERSION_LABEL } from '../../version'
 import { parseBackup } from '../../data/transfer'
@@ -27,6 +28,8 @@ export function SettingsPage({
   onPlans: () => void
 }) {
   const { data, updateSettings, restoreBackup, refresh, showToast, exportData, importData } = useApp()
+  const [diagOpen, setDiagOpen] = useState(false)
+  const [diagText, setDiagText] = useState('检测中…')
   const s = data.settings
   const [confirmRestore, setConfirmRestore] = useState<string | null>(null)
   const [confirmClear, setConfirmClear] = useState(false)
@@ -177,6 +180,24 @@ export function SettingsPage({
             checked={s.keepAwakeOnTrain}
             onChange={(v) => void updateSettings({ keepAwakeOnTrain: v })}
           />
+        </div>
+
+        <div className="setting-item">
+          <div>
+            <div className="label">通知自检</div>
+            <div className="desc">后台到点提醒不弹时，先点这里看看哪一环没通</div>
+          </div>
+          <button
+            className="pill"
+            style={{ flex: 'none' }}
+            onClick={() => {
+              setDiagText('检测中…')
+              setDiagOpen(true)
+              void diagnoseNotifications().then(setDiagText)
+            }}
+          >
+            检测
+          </button>
         </div>
 
         <div className="setting-item">

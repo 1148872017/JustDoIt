@@ -2317,3 +2317,17 @@ select:focus {
   backdrop-filter: blur(6px);
   pointer-events: none;
 }
+
+/* 通知自检结果 */
+.diag-text {
+  font-size: 12.5px;
+  line-height: 1.8;
+  color: #cfcfda;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  margin-bottom: 12px;
+}

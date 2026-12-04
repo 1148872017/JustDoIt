@@ -199,13 +199,44 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     return null
   }, [state.phase, state.timingEndAt, state.timingPausedAt, state.restEndAt, state.leadInEndAt, ex?.name, ex?.sets, state.setIndex])
 
+  const notifyPlanRef = useRef(notifyPlan)
+  notifyPlanRef.current = notifyPlan
+  const notifyWarnedRef = useRef(false)
+
   useEffect(() => {
     if (!notifyPlan) {
-      void cancelCountdown()
+      // 关键：只有在前台才撤。
+      // 后台里 JS 仍会被节流执行，如果这时也撤，等于把刚要弹的通知自己取消掉——
+      // 表现就是「铃声正常响（JS 播的），但通知栏什么都没有」。
+      if (document.visibilityState === 'visible') void cancelCountdown()
       return
     }
-    void scheduleCountdown(notifyPlan)
+    void scheduleCountdown(notifyPlan).then((r) => {
+      if (r.ok || notifyWarnedRef.current) return
+      if (r.reason === 'web') return
+      notifyWarnedRef.current = true
+      showToast(
+        r.reason === 'no-exact-alarm'
+          ? '精确闹钟未授权，后台可能不提醒（设置 → 通知自检）'
+          : r.reason === 'no-permission'
+            ? '通知权限未开启，后台不提醒'
+            : '通知排期失败，后台可能不提醒',
+      )
+    })
   }, [notifyPlan?.at, notifyPlan?.title, notifyPlan?.body])
+
+  /* 切后台时补排一次，回前台时撤掉（前台有 App 内声音兜底） */
+  useEffect(() => {
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        void cancelCountdown()
+      } else if (notifyPlanRef.current) {
+        void scheduleCountdown(notifyPlanRef.current)
+      }
+    }
+    document.addEventListener('visibilitychange', onVis)
+    return () => document.removeEventListener('visibilitychange', onVis)
+  }, [])
 
   /* 退出训练时清掉待发通知 */
   useEffect(() => () => void cancelCountdown(), [])
