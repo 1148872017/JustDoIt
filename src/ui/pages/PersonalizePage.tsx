@@ -373,44 +373,112 @@ function CropModal({
   const [z, setZ] = useState(zoom)
   const [nat, setNat] = useState({ w: 0, h: 0 })
   const frameRef = useRef<HTMLDivElement>(null)
-  const dragRef = useRef<{ sx: number; sy: number; ox: number; oy: number; rx: number; ry: number } | null>(null)
+  /** 按下的手指：单指拖动、双指缩放 */
+  const pointers = useRef<Map<number, { x: number; y: number }>>(new Map())
+  const panRef = useRef<{ sx: number; sy: number; ox: number; oy: number; rx: number; ry: number } | null>(null)
+  const pinchRef = useRef<{
+    dist: number
+    zoom: number
+    mx: number
+    my: number
+    ox: number
+    oy: number
+  } | null>(null)
 
   React.useEffect(() => {
     if (open) {
       setPx(x)
       setPy(y)
       setZ(zoom)
+      pointers.current.clear()
+      panRef.current = null
+      pinchRef.current = null
     }
   }, [open, x, y, zoom])
 
   if (!open || !url) return null
 
   const clamp = (v: number) => Math.max(0, Math.min(100, v))
+  const clampZ = (v: number) => Math.max(1, Math.min(3, v))
 
-  /**
-   * 拖动 1:1 映射：
-   * object-fit: cover 下图片实际渲染尺寸 = max(框宽/图宽, 框高/图高) * 图尺寸 * 缩放，
-   * 可平移范围 = 渲染尺寸 - 框尺寸。只有按这个范围换算，手指移动才和图片移动一致。
-   */
+  /** cover 后图片的实际可平移范围（像素） */
+  const ranges = (rect: DOMRect, zoomLevel: number) => {
+    if (!nat.w || !nat.h) return { rx: 1, ry: 1 }
+    const base = Math.max(rect.width / nat.w, rect.height / nat.h) * zoomLevel
+    return {
+      rx: Math.max(1, nat.w * base - rect.width),
+      ry: Math.max(1, nat.h * base - rect.height),
+    }
+  }
+
+  const two = () => Array.from(pointers.current.values())
+
   const onDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect()
-    if (!nat.w || !nat.h) return
-    const base = Math.max(rect.width / nat.w, rect.height / nat.h) * z
-    const rx = Math.max(1, nat.w * base - rect.width)
-    const ry = Math.max(1, nat.h * base - rect.height)
-    dragRef.current = { sx: e.clientX, sy: e.clientY, ox: px, oy: py, rx, ry }
-    e.currentTarget.setPointerCapture?.(e.pointerId)
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId)
+    } catch {
+      /* 某些环境不支持捕获，忽略即可 */
+    }
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+    const pts = two()
+    if (pts.length === 1) {
+      const rect = e.currentTarget.getBoundingClientRect()
+      const { rx, ry } = ranges(rect, z)
+      panRef.current = { sx: e.clientX, sy: e.clientY, ox: px, oy: py, rx, ry }
+    } else if (pts.length === 2) {
+      panRef.current = null
+      const [a, b] = pts
+      pinchRef.current = {
+        dist: Math.hypot(a.x - b.x, a.y - b.y) || 1,
+        zoom: z,
+        mx: (a.x + b.x) / 2,
+        my: (a.y + b.y) / 2,
+        ox: px,
+        oy: py,
+      }
+    }
   }
 
   const onMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const d = dragRef.current
+    if (!pointers.current.has(e.pointerId)) return
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    const pts = two()
+
+    // 双指：缩放 + 跟着两指中点平移
+    if (pts.length >= 2 && pinchRef.current) {
+      const [a, b] = pts
+      const g = pinchRef.current
+      const dist = Math.hypot(a.x - b.x, a.y - b.y) || 1
+      const nextZ = clampZ(g.zoom * (dist / g.dist))
+      const rect = e.currentTarget.getBoundingClientRect()
+      const { rx, ry } = ranges(rect, nextZ)
+      const mx = (a.x + b.x) / 2
+      const my = (a.y + b.y) / 2
+      setZ(nextZ)
+      setPx(clamp(g.ox - ((mx - g.mx) / rx) * 100))
+      setPy(clamp(g.oy - ((my - g.my) / ry) * 100))
+      return
+    }
+
+    // 单指：拖动
+    const d = panRef.current
     if (!d) return
     setPx(clamp(d.ox - ((e.clientX - d.sx) / d.rx) * 100))
     setPy(clamp(d.oy - ((e.clientY - d.sy) / d.ry) * 100))
   }
 
-  const stop = () => {
-    dragRef.current = null
+  const onUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    pointers.current.delete(e.pointerId)
+    if (pointers.current.size < 2) pinchRef.current = null
+    if (pointers.current.size === 0) panRef.current = null
+    else if (pointers.current.size === 1) {
+      // 双指变单指：用剩下那根手指重新起一次拖动基准
+      const [only] = two()
+      const rect = e.currentTarget.getBoundingClientRect()
+      const { rx, ry } = ranges(rect, z)
+      panRef.current = { sx: only.x, sy: only.y, ox: px, oy: py, rx, ry }
+    }
   }
 
   return (
@@ -418,15 +486,15 @@ function CropModal({
       <div className="modal-mask" onClick={onClose}>
         <div className="modal" onClick={(e) => e.stopPropagation()}>
           <div className="modal-title">调整显示区域</div>
-          <div className="body">拖动移动、滑块缩放，选好点保存</div>
+          <div className="body">单指拖动、双指缩放，选好点保存</div>
           <div
             className="crop-frame"
             ref={frameRef}
             style={{ aspectRatio: `${window.innerWidth} / ${window.innerHeight}` }}
             onPointerDown={onDown}
             onPointerMove={onMove}
-            onPointerUp={stop}
-            onPointerCancel={stop}
+            onPointerUp={onUp}
+            onPointerCancel={onUp}
           >
             <img
               src={url}
@@ -442,16 +510,7 @@ function CropModal({
                 transformOrigin: `${px}% ${py}%`,
               }}
             />
-          </div>
-          <div className="crop-zoom">
-            <span className="cz-label">缩放</span>
-            <Slider
-              value={Math.round(z * 100)}
-              min={100}
-              max={300}
-              onChange={(v) => setZ(v / 100)}
-              suffix="%"
-            />
+            <div className="crop-badge">{Math.round(z * 100)}%</div>
           </div>
           <div className="crop-actions">
             <button
@@ -464,7 +523,10 @@ function CropModal({
             >
               居中还原
             </button>
-            <button className="btn primary" onClick={() => onSave(Math.round(px), Math.round(py), Math.round(z * 100) / 100)}>
+            <button
+              className="btn primary"
+              onClick={() => onSave(Math.round(px), Math.round(py), Math.round(z * 100) / 100)}
+            >
               保存
             </button>
           </div>

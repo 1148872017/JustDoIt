@@ -2289,19 +2289,16 @@ select:focus {
   flex: 1;
   height: 48px;
 }
-.crop-zoom {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-.crop-zoom .cz-label {
-  flex: none;
-  font-size: 12px;
-  color: var(--muted-2);
-  width: 28px;
-}
-.crop-zoom .slider-row {
-  flex: 1;
-  margin: 0;
+.crop-badge {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: #e8e8f0;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(6px);
+  pointer-events: none;
 }
