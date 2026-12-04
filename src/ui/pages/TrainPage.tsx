@@ -37,6 +37,7 @@ import {
   cancelCountdown,
   ensureNotifyPermission,
   scheduleStretchReminder,
+  markBackground,
 } from '../../platform/notify'
 import { pushBackHandler } from '../../platform/backButton'
 
@@ -127,7 +128,8 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
 
     if (prev === 'SET_TIMEUP' && state.phase !== 'SET_TIMEUP') haptics.stop()
 
-    void cancelCountdown()
+    // 只在真正处于前台时才撤销：后台里这一刻通知正要弹，撤了就永远收不到
+    if (appActiveRef.current) void cancelCountdown()
     if (state.phase === 'SET_TIMEUP') {
       if (settings.vibrateOnTimeUp) haptics.startContinuous()
       if (settings.soundOn) playAlarm(settings.soundStyle, 3)
@@ -202,13 +204,14 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   const notifyPlanRef = useRef(notifyPlan)
   notifyPlanRef.current = notifyPlan
   const notifyWarnedRef = useRef(false)
+  /** 真正的前后台状态：Android WebView 切后台后 visibilityState 常常仍是 visible */
+  const appActiveRef = useRef(true)
 
   useEffect(() => {
     if (!notifyPlan) {
-      // 关键：只有在前台才撤。
-      // 后台里 JS 仍会被节流执行，如果这时也撤，等于把刚要弹的通知自己取消掉——
-      // 表现就是「铃声正常响（JS 播的），但通知栏什么都没有」。
-      if (document.visibilityState === 'visible') void cancelCountdown()
+      // 关键：只有在前台才撤。后台里 JS 只是被节流仍在跑，
+      // 这时撤掉等于把刚要弹的通知自己取消——表现就是「有声无通知」。
+      if (appActiveRef.current) void cancelCountdown()
       return
     }
     void scheduleCountdown(notifyPlan).then((r) => {
@@ -227,15 +230,37 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
 
   /* 切后台时补排一次，回前台时撤掉（前台有 App 内声音兜底） */
   useEffect(() => {
-    const onVis = () => {
-      if (document.visibilityState === 'visible') {
+    const handle = (active: boolean) => {
+      appActiveRef.current = active
+      if (active) {
         void cancelCountdown()
-      } else if (notifyPlanRef.current) {
-        void scheduleCountdown(notifyPlanRef.current)
+      } else {
+        markBackground()
+        if (notifyPlanRef.current) void scheduleCountdown(notifyPlanRef.current)
       }
     }
+
+    const onVis = () => handle(document.visibilityState === 'visible')
     document.addEventListener('visibilitychange', onVis)
-    return () => document.removeEventListener('visibilitychange', onVis)
+
+    // 原生壳里以 App 插件为准：WebView 的 visibilitychange 在 Android 上不可靠
+    let detach: (() => void) | null = null
+    void (async () => {
+      const cap = (window as any).Capacitor
+      if (!cap?.isNativePlatform?.()) return
+      try {
+        const { App } = await import('@capacitor/app')
+        const h = await App.addListener('appStateChange', ({ isActive }) => handle(isActive))
+        detach = () => void h.remove()
+      } catch {
+        /* 插件不可用时只靠 visibilitychange */
+      }
+    })()
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVis)
+      detach?.()
+    }
   }, [])
 
   /* 退出训练时清掉待发通知 */

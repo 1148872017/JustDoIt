@@ -9,6 +9,22 @@ APK 命名规则：`JustDoIt-debug_v<版本>.apk`（`npm run apk` 自动生成�
 
 ---
 
+## v1.7.5 — 2026-12-05
+
+**修复 · 后台通知仍被取消**
+- 阶段切换 effect 里还有一处**无条件** cancelCountdown()，每次阶段变化都执行，
+  休息结束那一刻正好把通知撤掉（上一版只改到了另一处）
+- 前后台判断改用 Capacitor 的 appStateChange：Android WebView 切后台后
+  document.visibilityState 常常仍是 visible，用它做守卫等于没守卫
+- 自检面板新增「切后台事件」一项，可验证前后台监听是否真的生效
+## v1.7.5 — 2026-12-05
+
+**修复 · 后台通知仍被取消**
+- 阶段切换 effect 里还有一处**无条件** cancelCountdown()，每次阶段变化都执行，
+  休息结束那一刻正好把通知撤掉（上一版只改到了另一处）
+- 前后台判断改用 Capacitor 的 appStateChange：Android WebView 切后台后
+  document.visibilityState 常常仍是 visible，用它做守卫等于没守卫
+- 自检面板新增「切后台事件」一项，可验证前后台监听是否真的生效
 ## v1.7.4 — 2026-12-05
 
 **修复**

@@ -35,6 +35,18 @@ async function getLN() {
 }
 
 let channelReady = false
+/** 是否真的收到过「切后台」事件——用来验证前后台监听是否生效 */
+let sawBackgroundAt = 0
+
+export function markBackground(): void {
+  sawBackgroundAt = Date.now()
+}
+
+export function backgroundSeenLabel(): string {
+  if (!sawBackgroundAt) return '未收到过（说明前后台监听可能没生效）'
+  const d = new Date(sawBackgroundAt)
+  return `有记录（${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}）`
+}
 
 export interface ScheduleResult {
   ok: boolean
@@ -229,6 +241,7 @@ export async function diagnoseNotifications(): Promise<string> {
     const pending = await LN.getPending()
     const ids = pending.notifications.map((n: any) => n.id)
     lines.push(`待发通知：${ids.length ? ids.join('、') : '无'}`)
+    lines.push(`切后台事件：${backgroundSeenLabel()}`)
   } catch (e) {
     lines.push('检测失败：' + (e instanceof Error ? e.message : String(e)))
   }
