@@ -142,6 +142,7 @@ export function Slider({
   onChange: (v: number) => void
   suffix?: string
 }) {
+  const pct = max === min ? 0 : ((value - min) / (max - min)) * 100
   return (
     <div className="slider-row">
       <input
@@ -151,6 +152,7 @@ export function Slider({
         step={step}
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
+        style={{ ['--pct' as string]: `${pct}%` } as React.CSSProperties}
       />
       <span className="slider-value">
         {value}

@@ -1457,35 +1457,50 @@ select:focus {
   width: 100%;
 }
 .slider-row input[type='range'] {
-  touch-action: pan-y;
-  /* 竖向滑动不要被滑杆吃掉，否则页面滚动时经常误改数值 */
-  touch-action: pan-y;
   flex: 1;
   -webkit-appearance: none;
   appearance: none;
+  /* 保持 26px 的触摸高度，但只在中间画 6px 的条 */
   height: 26px;
-  background: transparent;
   padding: 0;
   border: none;
+  border-radius: 999px;
+  /* 已填充段用主色，剩余段用高对比灰，避免和卡片背景糊在一起 */
+  background-image: linear-gradient(
+    to right,
+    var(--accent) 0 var(--pct, 0%),
+    rgba(255, 255, 255, 0.18) var(--pct, 0%) 100%
+  );
+  background-size: 100% 6px;
+  background-position: center;
+  background-repeat: no-repeat;
+  /* 竖向滑动不要被滑杆吃掉，否则页面滚动时经常误改数值 */
+  touch-action: pan-y;
 }
 .slider-row input[type='range']::-webkit-slider-runnable-track {
-  height: 4px;
+  height: 6px;
   border-radius: 999px;
-  background: var(--surface-3);
+  background: transparent;
 }
 .slider-row input[type='range']::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
   background: #fff;
   margin-top: -8px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  border: 2px solid rgba(0, 0, 0, 0.28);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
 }
 .slider-row input[type='range']::-moz-range-track {
-  height: 4px;
+  height: 6px;
   border-radius: 999px;
-  background: var(--surface-3);
+  background: transparent;
+}
+.slider-row input[type='range']::-moz-range-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
 }
 .slider-row input[type='range']::-moz-range-thumb {
   width: 20px;
@@ -1495,10 +1510,10 @@ select:focus {
   background: #fff;
 }
 .slider-value {
-  width: 42px;
+  width: 46px;
   text-align: right;
-  font-size: 12px;
-  color: var(--muted);
+  font-size: 12.5px;
+  color: #d8d8e2;
   font-variant-numeric: tabular-nums;
   flex: none;
 }
