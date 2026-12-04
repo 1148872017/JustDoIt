@@ -32,7 +32,12 @@ import { Ring, TagChip, Modal, Overlay } from '../../ui/components'
 import { useApp } from '../../data/store'
 import { haptics, keepAwake } from '../../platform/native'
 import { playTick, playAlarm, primeAudio } from '../../platform/sound'
-import { scheduleCountdown, cancelCountdown, ensureNotifyPermission } from '../../platform/notify'
+import {
+  scheduleCountdown,
+  cancelCountdown,
+  ensureNotifyPermission,
+  scheduleStretchReminder,
+} from '../../platform/notify'
 import { pushBackHandler } from '../../platform/backButton'
 
 const DONE_GUARD_MS = 300
@@ -60,6 +65,8 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   const [sheetOpen, setSheetOpen] = useState(false)
   const [exitConfirm, setExitConfirm] = useState(false)
   const [skipExConfirm, setSkipExConfirm] = useState(false)
+  const [restPicker, setRestPicker] = useState(false)
+  const [customMin, setCustomMin] = useState('25')
   const lastDoneAt = useRef(0)
   const stateRef = useRef(state)
   stateRef.current = state
@@ -304,6 +311,19 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     onExit(false)
   }
 
+  /** 训练段结束、先休息一会儿再拉伸 */
+  const startStretchRest = (minutes: number) => {
+    const m = Math.max(1, Math.min(180, Math.round(minutes)))
+    const at = Date.now() + m * 60_000
+    haptics.stop()
+    setRestPicker(false)
+    const records = toRecords(stateRef.current, session.id)
+    void saveSession({ ...session, records, stretchRemindAt: at }).then(() => {
+      void scheduleStretchReminder(at, session.id, m)
+      onExit(false)
+    })
+  }
+
   /** 结束本次训练：把当前进度定格并标记为已结束 */
   const confirmFinish = () => {
     haptics.stop()
@@ -360,6 +380,32 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
           </div>
         </Overlay>
       )}
+
+      <Modal open={restPicker} title="休息多久？" onClose={() => setRestPicker(false)}>
+        <div className="body">到点会弹通知提醒你回来拉伸</div>
+        <div className="rest-pick">
+          {[15, 20, 30].map((m) => (
+            <button key={m} className="rest-pick-item" onClick={() => startStretchRest(m)}>
+              <span className="rp-num">{m}</span>
+              <span className="rp-unit">分钟</span>
+            </button>
+          ))}
+        </div>
+        <div className="rest-custom">
+          <input
+            type="number"
+            min={1}
+            max={180}
+            value={customMin}
+            onChange={(e) => setCustomMin(e.target.value)}
+            aria-label="自定义分钟数"
+          />
+          <span className="unit">分钟</span>
+          <button className="btn secondary" onClick={() => startStretchRest(Number(customMin) || 25)}>
+            开始休息
+          </button>
+        </div>
+      </Modal>
 
       <Modal open={exitConfirm} title="结束本次训练？" onClose={() => setExitConfirm(false)}>
         <div className="body">
@@ -572,12 +618,15 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
           </div>
         </div>
         {toStretch ? (
-          <div className="btn-row">
-            <button className="btn ghost" onClick={requestExit}>
-              先退出，稍后拉伸
-            </button>
+          <div className="btn-col">
             <button className="btn primary" onClick={() => setState((s) => skipRest(s, Date.now()))}>
               继续拉伸
+            </button>
+            <button className="btn secondary" onClick={() => setRestPicker(true)}>
+              休息一下再拉伸
+            </button>
+            <button className="btn ghost" onClick={requestExit}>
+              先退出，稍后拉伸
             </button>
           </div>
         ) : toWorkout ? (
@@ -735,6 +784,9 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
               <img
                 src={gifUrl as string}
                 alt=""
+                style={{
+                  objectPosition: `${settings.personalization.gifPosX ?? 50}% ${settings.personalization.gifPosY ?? 50}%`,
+                }}
                 onError={() => {
                   if (gifRetriedRef.current) return
                   gifRetriedRef.current = true

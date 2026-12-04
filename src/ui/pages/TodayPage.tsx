@@ -6,6 +6,11 @@ import { TAG_META, WEEKDAY_LABEL } from '../../domain/types'
 import { formatDateCN, weekKeyOf, trainingWeekdayOf } from '../../domain/week'
 import { latestSessionFor, progressOfSession, tagDistribution, totalSetsOfDay } from '../../domain/progress'
 
+function formatClock2(ts: number): string {
+  const d = new Date(ts)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
 export function TodayPage({
   onStart,
   onPickDay,
@@ -33,6 +38,12 @@ export function TodayPage({
   const hasAnyExercise = data.plan.days.some((d) => d.exercises.length > 0)
   // 本周另一天还挂着未结束的训练（幽灵会话不算）
   const aliveIds = new Set(data.plan.days.map((d) => d.id))
+  // 挂了「稍后拉伸」提醒的会话
+  const pendingStretch = data.sessions.find(
+    (x) => x.status === 'active' && typeof x.stretchRemindAt === 'number' && x.stretchRemindAt > 0,
+  )
+  const stretchDay = pendingStretch ? data.plan.days.find((d) => d.id === pendingStretch.dayPlanId) : undefined
+
   const otherActive = data.sessions.find(
     (x) =>
       x.status === 'active' &&
@@ -110,6 +121,17 @@ export function TodayPage({
               dist[tag] > 0 ? <TagChip key={tag} tag={tag} count={dist[tag]} /> : null,
             )}
           </div>
+
+          {pendingStretch && stretchDay && (
+            <div className="stretch-banner is-remind">
+              <div>
+                ⏰ 拉伸还没做 · {formatClock2(pendingStretch.stretchRemindAt as number)} 提醒你
+              </div>
+              <button className="banner-btn" onClick={() => onStart(stretchDay)}>
+                现在就开始
+              </button>
+            </div>
+          )}
 
           <button className="link-btn" onClick={onPickDay}>
             今天不练这个？换一天练 ›

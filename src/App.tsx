@@ -4,6 +4,7 @@ import type { DayPlan, Session, Weekday } from './domain/types'
 import { WEEKDAY_LABEL } from './domain/types'
 import { createSession } from './domain/session'
 import { weekKeyOf, trainingWeekdayOf, trainingDayKey } from './domain/week'
+import { onStretchReminderTap, cancelStretchReminder } from './platform/notify'
 import { TodayPage } from './ui/pages/TodayPage'
 import { WeekPage } from './ui/pages/WeekPage'
 import { SettingsPage } from './ui/pages/SettingsPage'
@@ -42,11 +43,34 @@ export default function App() {
   const pop = () => setStack((s) => (s.length > 1 ? s.slice(0, -1) : s))
   const switchTab = (tab: Tab) => setStack([{ name: tab }])
 
+  /* 点「该拉伸了」通知进来：直接回到那次训练的拉伸部分 */
+  useEffect(() => {
+    let detach: (() => void) | null = null
+    void onStretchReminderTap((sessionId) => {
+      const target = data.sessions.find((s) => s.id === sessionId && s.status === 'active')
+      if (!target) return
+      void saveSession({ ...target, stretchRemindAt: null })
+      setStack([{ name: 'today' }, { name: 'train', session: { ...target, stretchRemindAt: null } }])
+    }).then((d) => {
+      detach = d
+    })
+    return () => detach?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.sessions])
+
   const startTraining = async (day: DayPlan) => {
     if (!day.exercises.length) return
     const wk = weekKeyOf(new Date(), data.settings.weekResetHour)
     const existing = activeSessionFor(day.id, wk)
     if (existing) {
+      // 继续训练时把「稍后拉伸」的提醒撤掉
+      if (existing.stretchRemindAt) {
+        await saveSession({ ...existing, stretchRemindAt: null })
+        void cancelStretchReminder()
+        setPickerOpen(false)
+        push({ name: 'train', session: { ...existing, stretchRemindAt: null } })
+        return
+      }
       setPickerOpen(false)
       push({ name: 'train', session: existing })
       return

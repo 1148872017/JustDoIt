@@ -118,6 +118,12 @@ export interface Personalization {
   bgColor: string
   /** 背景底图不透明度 0-100 */
   bgOpacity: number
+  /** 底图显示区域：0=左/上，100=右/下，50=居中 */
+  bgPosX: number
+  bgPosY: number
+  /** GIF 显示区域 */
+  gifPosX: number
+  gifPosY: number
   /** 背景底图模糊 0-24px */
   bgBlur: number
   /** 卡片/面板不透明度 30-100 */
@@ -135,6 +141,10 @@ export const DEFAULT_PERSONALIZATION: Personalization = {
   accent: '#ff6a2b',
   bgColor: '#0b0b0d',
   bgOpacity: 35,
+  bgPosX: 50,
+  bgPosY: 50,
+  gifPosX: 50,
+  gifPosY: 50,
   bgBlur: 0,
   surfaceOpacity: 100,
   buttonOpacity: 100,
@@ -201,6 +211,8 @@ export interface Session {
   weekKey: string
   startedAt: number
   endedAt: number | null
+  /** 训练段结束后「稍后拉伸」的提醒时间戳；null 表示没有挂起的提醒 */
+  stretchRemindAt?: number | null
   status: SessionStatus
   transitionRestSec: number
   snapshot: SessionSnapshot

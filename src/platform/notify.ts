@@ -9,6 +9,8 @@ const CHANNEL_ID = 'countdown'
 /** res/raw/countdown.wav —— 自带的提示音，不依赖系统铃声 */
 const SOUND_RES = 'countdown'
 const NOTIFY_ID = 1001
+/** 训练结束后「稍后拉伸」的提醒，和倒计时通知分开，互不覆盖 */
+const STRETCH_ID = 1002
 
 function isNative(): boolean {
   const cap = (window as any).Capacitor
@@ -107,5 +109,58 @@ export async function cancelCountdown(): Promise<void> {
     await LN.cancel({ notifications: [{ id: NOTIFY_ID }] })
   } catch {
     /* noop */
+  }
+}
+
+/** 训练段结束后的拉伸提醒（15/20/30 分钟或自定义） */
+export async function scheduleStretchReminder(at: number, sessionId: string, minutes: number): Promise<void> {
+  if (!isNative()) return
+  if (!(await ensureNotifyPermission())) return
+  try {
+    const { LN } = await getLN()
+    await ensureChannel(LN)
+    await LN.cancel({ notifications: [{ id: STRETCH_ID }] }).catch(() => {})
+    if (at <= Date.now() + 800) return
+    await LN.schedule({
+      notifications: [
+        {
+          id: STRETCH_ID,
+          title: '该拉伸了',
+          body: `休息了 ${minutes} 分钟，回来把剩下的拉伸做完吧`,
+          channelId: CHANNEL_ID,
+          sound: SOUND_RES,
+          smallIcon: 'ic_launcher',
+          extra: { sessionId, kind: 'stretch' },
+          schedule: { at: new Date(at), allowWhileIdle: true },
+        },
+      ],
+    })
+  } catch {
+    /* noop */
+  }
+}
+
+export async function cancelStretchReminder(): Promise<void> {
+  if (!isNative()) return
+  try {
+    const { LN } = await getLN()
+    await LN.cancel({ notifications: [{ id: STRETCH_ID }] })
+  } catch {
+    /* noop */
+  }
+}
+
+/** 用户点通知进来时，取出会话 id */
+export async function onStretchReminderTap(handler: (sessionId: string) => void): Promise<() => void> {
+  if (!isNative()) return () => {}
+  try {
+    const { LN } = await getLN()
+    const h = await LN.addListener('localNotificationActionPerformed', (action: any) => {
+      const extra = action?.notification?.extra
+      if (extra?.kind === 'stretch' && extra?.sessionId) handler(String(extra.sessionId))
+    })
+    return () => void h.remove()
+  } catch {
+    return () => {}
   }
 }

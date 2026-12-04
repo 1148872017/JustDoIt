@@ -1321,7 +1321,7 @@ select:focus {
   inset: -8px;
   background-image: var(--bg-image, none);
   background-size: cover;
-  background-position: center;
+  background-position: var(--bg-pos, center);
   background-repeat: no-repeat;
   opacity: var(--bg-opacity, 0);
   filter: var(--bg-filter, none);
@@ -2167,4 +2167,117 @@ select:focus {
   color: #f0cdb8;
   background: rgba(255, 106, 43, 0.1);
   border-color: rgba(255, 106, 43, 0.3);
+}
+
+/* 拉伸提醒：档位选择 */
+.btn-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rest-pick {
+  display: flex;
+  gap: 9px;
+  margin-bottom: 12px;
+}
+.rest-pick-item {
+  flex: 1;
+  padding: 14px 8px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.rest-pick-item:active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border, rgba(255, 106, 43, 0.4));
+}
+.rp-num {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--text);
+}
+.rp-unit {
+  font-size: 11px;
+  color: var(--muted-2);
+}
+.rest-custom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rest-custom input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  color: var(--text);
+  padding: 0 12px;
+  font-size: 15px;
+  text-align: center;
+}
+.rest-custom .unit {
+  font-size: 12px;
+  color: var(--muted-2);
+  flex: none;
+}
+.rest-custom .btn {
+  flex: none;
+  width: auto;
+  padding: 0 16px;
+  height: 44px;
+  font-size: 14px;
+}
+
+/* 今日页的待拉伸提醒条 */
+.stretch-banner.is-remind {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: #ffd9a8;
+  background: rgba(255, 176, 66, 0.1);
+  border-color: rgba(255, 176, 66, 0.32);
+}
+.banner-btn {
+  flex: none;
+  font-size: 12px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(255, 176, 66, 0.18);
+  border: 1px solid rgba(255, 176, 66, 0.4);
+  color: #ffd9a8;
+}
+
+/* 图片显示区域调整 */
+.crop-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 9 / 14;
+  max-height: 46vh;
+  margin: 0 auto 12px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #000;
+  touch-action: none;
+  cursor: grab;
+}
+.crop-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+  pointer-events: none;
+}
+.crop-actions {
+  display: flex;
+  gap: 9px;
+}
+.crop-actions .btn {
+  flex: 1;
 }

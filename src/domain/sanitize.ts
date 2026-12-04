@@ -124,6 +124,7 @@ export function sanitizeSession(raw: unknown): Session | null {
     weekKey: str(raw.weekKey),
     startedAt: num(raw.startedAt, Date.now()),
     endedAt: typeof raw.endedAt === 'number' ? raw.endedAt : null,
+    stretchRemindAt: typeof raw.stretchRemindAt === 'number' ? raw.stretchRemindAt : null,
     status: raw.status === 'finished' || raw.status === 'abandoned' ? raw.status : 'active',
     transitionRestSec: Math.max(0, num(raw.transitionRestSec, 60)),
     snapshot: {
@@ -190,6 +191,10 @@ export function sanitizeSettings(raw: unknown): Settings {
       accent: /^#[0-9a-fA-F]{3,8}$/.test(str(p.accent)) ? str(p.accent) : DEFAULT_PERSONALIZATION.accent,
       bgColor: /^#[0-9a-fA-F]{3,8}$/.test(str(p.bgColor)) ? str(p.bgColor) : DEFAULT_PERSONALIZATION.bgColor,
       bgOpacity: clamp(Math.round(num(p.bgOpacity, 35)), 0, 100),
+      bgPosX: clamp(Math.round(num(p.bgPosX, 50)), 0, 100),
+      bgPosY: clamp(Math.round(num(p.bgPosY, 50)), 0, 100),
+      gifPosX: clamp(Math.round(num(p.gifPosX, 50)), 0, 100),
+      gifPosY: clamp(Math.round(num(p.gifPosY, 50)), 0, 100),
       bgBlur: clamp(Math.round(num(p.bgBlur, 0)), 0, 24),
       surfaceOpacity: clamp(Math.round(num(p.surfaceOpacity, 100)), 30, 100),
       buttonOpacity: clamp(Math.round(num(p.buttonOpacity, 100)), 40, 100),

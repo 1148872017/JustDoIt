@@ -1,7 +1,7 @@
-import React, { useRef } from 'react'
+import React, { useRef, useState } from 'react'
 import { useApp } from '../../data/store'
 import { MAX_BG_BYTES, MAX_GIF_BYTES, mbLabel } from '../../data/store'
-import { Slider, Toggle, BackFab } from '../components'
+import { Slider, Toggle, BackFab, Overlay } from '../components'
 import { THEME_PRESETS, accentOf, bgOf, mix, rgba } from '../../theme/theme'
 
 export function PersonalizePage({ onBack }: { onBack: () => void }) {
@@ -10,6 +10,8 @@ export function PersonalizePage({ onBack }: { onBack: () => void }) {
   const bgInput = useRef<HTMLInputElement>(null)
   // 图片加载失败时只自愈一次，成功后复位，避免死循环
   const triedRef = useRef<Record<string, boolean>>({})
+  /** 正在裁切的目标：bg 或 gif */
+  const [cropKind, setCropKind] = useState<'bg' | 'gif' | null>(null)
   const onImgError = (kind: 'bg' | 'gif') => {
     if (triedRef.current[kind]) return
     triedRef.current[kind] = true
@@ -21,6 +23,10 @@ export function PersonalizePage({ onBack }: { onBack: () => void }) {
   const bgColor = bgOf(p)
   const surfaceAlpha = Math.max(0.3, Math.min(1, p.surfaceOpacity / 100))
   const btnAlpha = Math.max(0.4, Math.min(1, p.buttonOpacity / 100))
+
+  const cropUrl = cropKind === 'bg' ? bgUrl : cropKind === 'gif' ? gifUrl : null
+  const cropX = cropKind === 'gif' ? p.gifPosX : p.bgPosX
+  const cropY = cropKind === 'gif' ? p.gifPosY : p.bgPosY
 
   return (
     <div className="screen">
@@ -148,6 +154,11 @@ export function PersonalizePage({ onBack }: { onBack: () => void }) {
             <button className="btn secondary" onClick={() => bgInput.current?.click()}>
               {bgUrl ? '更换图片' : '上传图片'}
             </button>
+            {bgUrl && (
+              <button className="btn ghost" onClick={() => setCropKind('bg')}>
+                调整显示区域
+              </button>
+            )}
           </div>
           <input
             ref={bgInput}
@@ -274,6 +285,11 @@ export function PersonalizePage({ onBack }: { onBack: () => void }) {
             <button className="btn secondary" onClick={() => gifInput.current?.click()}>
               {gifUrl ? '更换 GIF' : '上传 GIF'}
             </button>
+            {gifUrl && (
+              <button className="btn ghost" onClick={() => setCropKind('gif')}>
+                调整显示区域
+              </button>
+            )}
           </div>
           <input
             ref={gifInput}
@@ -313,6 +329,97 @@ export function PersonalizePage({ onBack }: { onBack: () => void }) {
         <br />
         底图与 GIF 存在本机 IndexedDB，清空数据时一并删除。
       </div>
+      <CropModal
+        open={cropKind !== null}
+        url={cropUrl ?? null}
+        x={cropX ?? 50}
+        y={cropY ?? 50}
+        onClose={() => setCropKind(null)}
+        onSave={(nx, ny) => {
+          void updatePersonalization(cropKind === 'gif' ? { gifPosX: nx, gifPosY: ny } : { bgPosX: nx, bgPosY: ny })
+          setCropKind(null)
+        }}
+      />
     </div>
+  )
+}
+
+/** 拖动选取显示区域：用 object-position 的百分比实现，不用真的裁图 */
+function CropModal({
+  open,
+  url,
+  x,
+  y,
+  onClose,
+  onSave,
+}: {
+  open: boolean
+  url: string | null
+  x: number
+  y: number
+  onClose: () => void
+  onSave: (x: number, y: number) => void
+}) {
+  const [px, setPx] = useState(x)
+  const [py, setPy] = useState(y)
+  const dragRef = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null)
+
+  React.useEffect(() => {
+    if (open) {
+      setPx(x)
+      setPy(y)
+    }
+  }, [open, x, y])
+
+  if (!open || !url) return null
+
+  const clamp = (v: number) => Math.max(0, Math.min(100, v))
+
+  return (
+    <Overlay>
+      <div className="modal-mask" onClick={onClose}>
+        <div className="modal" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-title">调整显示区域</div>
+          <div className="body">拖动图片，选择在手机上显示哪一块</div>
+          <div
+            className="crop-frame"
+            onPointerDown={(e) => {
+              dragRef.current = { sx: e.clientX, sy: e.clientY, ox: px, oy: py }
+              ;(e.target as HTMLElement).setPointerCapture?.(e.pointerId)
+            }}
+            onPointerMove={(e) => {
+              const d = dragRef.current
+              if (!d) return
+              const rect = e.currentTarget.getBoundingClientRect()
+              // 手指往右拖 → 看到更靠左的内容
+              setPx(clamp(d.ox - ((e.clientX - d.sx) / rect.width) * 100))
+              setPy(clamp(d.oy - ((e.clientY - d.sy) / rect.height) * 100))
+            }}
+            onPointerUp={() => {
+              dragRef.current = null
+            }}
+            onPointerCancel={() => {
+              dragRef.current = null
+            }}
+          >
+            <img src={url} alt="" style={{ objectPosition: `${px}% ${py}%` }} draggable={false} />
+          </div>
+          <div className="crop-actions">
+            <button
+              className="btn ghost"
+              onClick={() => {
+                setPx(50)
+                setPy(50)
+              }}
+            >
+              居中
+            </button>
+            <button className="btn primary" onClick={() => onSave(Math.round(px), Math.round(py))}>
+              保存
+            </button>
+          </div>
+        </div>
+      </div>
+    </Overlay>
   )
 }
