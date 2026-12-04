@@ -391,6 +391,35 @@ export function SettingsPage({
           </button>
         </div>
       </Modal>
+
+      <Modal open={diagOpen} title="通知自检" onClose={() => setDiagOpen(false)}>
+        <div className="diag-text">{diagText}</div>
+        <div className="modal-actions stack">
+          <button
+            className="btn primary"
+            onClick={async () => {
+              const r = await sendTestNotification()
+              showToast(
+                r.ok
+                  ? '已发测试通知，5 秒后到达'
+                  : r.reason === 'no-exact-alarm'
+                    ? '精确闹钟未授权，点下面的按钮去开'
+                    : r.reason === 'no-permission'
+                      ? '通知权限未允许，去系统设置开启'
+                      : '发送失败：' + (r.detail ?? r.reason ?? '未知'),
+              )
+            }}
+          >
+            发一条测试通知
+          </button>
+          <button className="btn secondary" onClick={() => void openExactAlarmSetting()}>
+            打开「闹钟和提醒」授权
+          </button>
+          <button className="btn ghost" onClick={() => setDiagOpen(false)}>
+            关闭
+          </button>
+        </div>
+      </Modal>
     </div>
   )
 }
