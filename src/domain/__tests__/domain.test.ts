@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { parseScheme, parseRest, parseSubstitutes, parseWeekday } from '../scheme'
+import { forceGifLoop } from '../../platform/gifLoop'
 import { weekKeyOf, trainingWeekdayOf, nextResetAt, trainingDayKey } from '../week'
 import {
   begin,
@@ -616,5 +617,41 @@ describe('训练日归属（跨天收尾用）', () => {
   it('设了 6 点时，凌晨 3 点仍算前一天', () => {
     const d = new Date(2026, 11, 3, 3, 0, 0)
     expect(trainingDayKey(d, 6)).toBe(trainingDayKey(new Date(2026, 11, 2, 20, 0, 0), 6))
+  })
+})
+
+describe('GIF 循环次数修正', () => {
+  const makeGif = (loop: number) => {
+    const head = [
+      0x47, 0x49, 0x46, 0x38, 0x39, 0x61, // GIF89a
+      0x01, 0x00, 0x01, 0x00, // 1x1
+      0x80, 0x00, 0x00, // GCT flag，2 色
+      0x00, 0x00, 0x00, 0xff, 0xff, 0xff, // 调色板
+    ]
+    const ext = [
+      0x21, 0xff, 0x0b, 0x4e, 0x45, 0x54, 0x53, 0x43, 0x41, 0x50, 0x45, 0x32, 0x2e, 0x30,
+      0x03, 0x01, loop & 0xff, (loop >> 8) & 0xff, 0x00,
+    ]
+    return new Uint8Array([...head, ...ext, 0x3b])
+  }
+
+  it('loop=1 会被改成 0（无限）', async () => {
+    const out = await forceGifLoop(new Blob([makeGif(1)], { type: 'image/gif' }))
+    const buf = new Uint8Array(await out.arrayBuffer())
+    const i = buf.indexOf(0x4e) // 'N'
+    expect(buf[i + 14]).toBe(0)
+    expect(buf[i + 15]).toBe(0)
+  })
+
+  it('本来就是 0 的不重复处理', async () => {
+    const src = makeGif(0)
+    const out = await forceGifLoop(new Blob([src], { type: 'image/gif' }))
+    expect(out.size).toBe(src.length)
+  })
+
+  it('非 GIF 原样返回', async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])
+    const out = await forceGifLoop(new Blob([png], { type: 'image/png' }))
+    expect(out.size).toBe(png.length)
   })
 })

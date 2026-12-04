@@ -786,6 +786,8 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
                 alt=""
                 style={{
                   objectPosition: `${settings.personalization.gifPosX ?? 50}% ${settings.personalization.gifPosY ?? 50}%`,
+                  transform: `scale(${settings.personalization.gifZoom ?? 1})`,
+                  transformOrigin: `${settings.personalization.gifPosX ?? 50}% ${settings.personalization.gifPosY ?? 50}%`,
                 }}
                 onError={() => {
                   if (gifRetriedRef.current) return

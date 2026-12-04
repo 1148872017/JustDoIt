@@ -124,6 +124,9 @@ export interface Personalization {
   /** GIF 显示区域 */
   gifPosX: number
   gifPosY: number
+  /** 缩放倍数：1 = 铺满，最大 3 */
+  bgZoom: number
+  gifZoom: number
   /** 背景底图模糊 0-24px */
   bgBlur: number
   /** 卡片/面板不透明度 30-100 */
@@ -145,6 +148,8 @@ export const DEFAULT_PERSONALIZATION: Personalization = {
   bgPosY: 50,
   gifPosX: 50,
   gifPosY: 50,
+  bgZoom: 1,
+  gifZoom: 1,
   bgBlur: 0,
   surfaceOpacity: 100,
   buttonOpacity: 100,

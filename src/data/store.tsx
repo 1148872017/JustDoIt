@@ -7,6 +7,7 @@ import { DEFAULT_SETTINGS, emptyPlan } from '../domain/types'
 import { uid } from '../import/raw'
 import { applyBackgroundImage, applyTheme } from '../theme/theme'
 import { trainingDayKey } from '../domain/week'
+import { forceGifLoop } from '../platform/gifLoop'
 import { setSoundVolume } from '../platform/sound'
 import { buildBackup, backupFilename, parseBackup, mergeBackup } from './transfer'
 import { downloadBlob } from '../import/template'
@@ -377,7 +378,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return false
     }
     try {
-      await saveAsset(kind, file)
+      // 只播放一次的 GIF 强制改成无限循环，否则训练界面里放一遍就停
+      const data = kind === 'gif' ? await forceGifLoop(file) : file
+      await saveAsset(kind, data)
     } catch {
       showToast('保存失败：本机存储空间不足')
       return false

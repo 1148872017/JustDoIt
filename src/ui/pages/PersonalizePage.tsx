@@ -21,7 +21,7 @@ export function PersonalizePage({ onBack }: { onBack: () => void }) {
 
   const accent = accentOf(p)
   const bgColor = bgOf(p)
-  const surfaceAlpha = Math.max(0.3, Math.min(1, p.surfaceOpacity / 100))
+  const surfaceAlpha = Math.max(0.06, Math.min(1, p.surfaceOpacity / 100))
   const btnAlpha = Math.max(0.4, Math.min(1, p.buttonOpacity / 100))
 
   const cropUrl = cropKind === 'bg' ? bgUrl : cropKind === 'gif' ? gifUrl : null
@@ -214,7 +214,7 @@ export function PersonalizePage({ onBack }: { onBack: () => void }) {
           </div>
           <Slider
             value={p.surfaceOpacity}
-            min={30}
+            min={0}
             onChange={(v) => void updatePersonalization({ surfaceOpacity: v })}
           />
         </div>
@@ -334,10 +334,16 @@ export function PersonalizePage({ onBack }: { onBack: () => void }) {
         url={cropUrl ?? null}
         x={cropX ?? 50}
         y={cropY ?? 50}
+        zoom={cropKind === 'gif' ? p.gifZoom : p.bgZoom}
         onClose={() => setCropKind(null)}
-        onSave={(nx, ny) => {
-          void updatePersonalization(cropKind === 'gif' ? { gifPosX: nx, gifPosY: ny } : { bgPosX: nx, bgPosY: ny })
+        onSave={(nx, ny, nz) => {
+          void updatePersonalization(
+            cropKind === 'gif'
+              ? { gifPosX: nx, gifPosY: ny, gifZoom: nz }
+              : { bgPosX: nx, bgPosY: ny, bgZoom: nz },
+          )
           setCropKind(null)
+          showToast('显示区域已保存')
         }}
       />
     </div>
@@ -350,6 +356,7 @@ function CropModal({
   url,
   x,
   y,
+  zoom,
   onClose,
   onSave,
 }: {
@@ -357,64 +364,107 @@ function CropModal({
   url: string | null
   x: number
   y: number
+  zoom: number
   onClose: () => void
-  onSave: (x: number, y: number) => void
+  onSave: (x: number, y: number, zoom: number) => void
 }) {
   const [px, setPx] = useState(x)
   const [py, setPy] = useState(y)
-  const dragRef = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null)
+  const [z, setZ] = useState(zoom)
+  const [nat, setNat] = useState({ w: 0, h: 0 })
+  const frameRef = useRef<HTMLDivElement>(null)
+  const dragRef = useRef<{ sx: number; sy: number; ox: number; oy: number; rx: number; ry: number } | null>(null)
 
   React.useEffect(() => {
     if (open) {
       setPx(x)
       setPy(y)
+      setZ(zoom)
     }
-  }, [open, x, y])
+  }, [open, x, y, zoom])
 
   if (!open || !url) return null
 
   const clamp = (v: number) => Math.max(0, Math.min(100, v))
+
+  /**
+   * 拖动 1:1 映射：
+   * object-fit: cover 下图片实际渲染尺寸 = max(框宽/图宽, 框高/图高) * 图尺寸 * 缩放，
+   * 可平移范围 = 渲染尺寸 - 框尺寸。只有按这个范围换算，手指移动才和图片移动一致。
+   */
+  const onDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect()
+    if (!nat.w || !nat.h) return
+    const base = Math.max(rect.width / nat.w, rect.height / nat.h) * z
+    const rx = Math.max(1, nat.w * base - rect.width)
+    const ry = Math.max(1, nat.h * base - rect.height)
+    dragRef.current = { sx: e.clientX, sy: e.clientY, ox: px, oy: py, rx, ry }
+    e.currentTarget.setPointerCapture?.(e.pointerId)
+  }
+
+  const onMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current
+    if (!d) return
+    setPx(clamp(d.ox - ((e.clientX - d.sx) / d.rx) * 100))
+    setPy(clamp(d.oy - ((e.clientY - d.sy) / d.ry) * 100))
+  }
+
+  const stop = () => {
+    dragRef.current = null
+  }
 
   return (
     <Overlay>
       <div className="modal-mask" onClick={onClose}>
         <div className="modal" onClick={(e) => e.stopPropagation()}>
           <div className="modal-title">调整显示区域</div>
-          <div className="body">拖动图片，选择在手机上显示哪一块</div>
+          <div className="body">拖动移动、滑块缩放，选好点保存</div>
           <div
             className="crop-frame"
-            onPointerDown={(e) => {
-              dragRef.current = { sx: e.clientX, sy: e.clientY, ox: px, oy: py }
-              ;(e.target as HTMLElement).setPointerCapture?.(e.pointerId)
-            }}
-            onPointerMove={(e) => {
-              const d = dragRef.current
-              if (!d) return
-              const rect = e.currentTarget.getBoundingClientRect()
-              // 手指往右拖 → 看到更靠左的内容
-              setPx(clamp(d.ox - ((e.clientX - d.sx) / rect.width) * 100))
-              setPy(clamp(d.oy - ((e.clientY - d.sy) / rect.height) * 100))
-            }}
-            onPointerUp={() => {
-              dragRef.current = null
-            }}
-            onPointerCancel={() => {
-              dragRef.current = null
-            }}
+            ref={frameRef}
+            style={{ aspectRatio: `${window.innerWidth} / ${window.innerHeight}` }}
+            onPointerDown={onDown}
+            onPointerMove={onMove}
+            onPointerUp={stop}
+            onPointerCancel={stop}
           >
-            <img src={url} alt="" style={{ objectPosition: `${px}% ${py}%` }} draggable={false} />
+            <img
+              src={url}
+              alt=""
+              draggable={false}
+              onLoad={(e) => {
+                const img = e.currentTarget
+                setNat({ w: img.naturalWidth, h: img.naturalHeight })
+              }}
+              style={{
+                objectPosition: `${px}% ${py}%`,
+                transform: `scale(${z})`,
+                transformOrigin: `${px}% ${py}%`,
+              }}
+            />
+          </div>
+          <div className="crop-zoom">
+            <span className="cz-label">缩放</span>
+            <Slider
+              value={Math.round(z * 100)}
+              min={100}
+              max={300}
+              onChange={(v) => setZ(v / 100)}
+              suffix="%"
+            />
           </div>
           <div className="crop-actions">
             <button
-              className="btn ghost"
+              className="btn secondary"
               onClick={() => {
                 setPx(50)
                 setPy(50)
+                setZ(1)
               }}
             >
-              居中
+              居中还原
             </button>
-            <button className="btn primary" onClick={() => onSave(Math.round(px), Math.round(py))}>
+            <button className="btn primary" onClick={() => onSave(Math.round(px), Math.round(py), Math.round(z * 100) / 100)}>
               保存
             </button>
           </div>

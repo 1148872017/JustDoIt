@@ -1318,11 +1318,15 @@ select:focus {
 .app::before {
   content: '';
   position: absolute;
-  inset: -8px;
+  /* 只有模糊时才外扩，否则会让 background-position 的百分比对应到稍大的盒子，裁切位置偏一点 */
+  inset: calc(-1 * var(--bg-inset, 0px));
   background-image: var(--bg-image, none);
   background-size: cover;
   background-position: var(--bg-pos, center);
   background-repeat: no-repeat;
+  /* 缩放围绕「当前显示点」进行，和裁切预览的行为一致 */
+  transform: scale(var(--bg-zoom, 1));
+  transform-origin: var(--bg-pos, center);
   opacity: var(--bg-opacity, 0);
   filter: var(--bg-filter, none);
   pointer-events: none;
@@ -1453,6 +1457,9 @@ select:focus {
   width: 100%;
 }
 .slider-row input[type='range'] {
+  touch-action: pan-y;
+  /* 竖向滑动不要被滑杆吃掉，否则页面滚动时经常误改数值 */
+  touch-action: pan-y;
   flex: 1;
   -webkit-appearance: none;
   appearance: none;
@@ -2257,9 +2264,9 @@ select:focus {
 /* 图片显示区域调整 */
 .crop-frame {
   position: relative;
-  width: 100%;
-  aspect-ratio: 9 / 14;
-  max-height: 46vh;
+  width: auto;
+  height: min(46vh, 420px);
+  max-width: 100%;
   margin: 0 auto 12px;
   border-radius: 14px;
   overflow: hidden;
@@ -2280,4 +2287,21 @@ select:focus {
 }
 .crop-actions .btn {
   flex: 1;
+  height: 48px;
+}
+.crop-zoom {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.crop-zoom .cz-label {
+  flex: none;
+  font-size: 12px;
+  color: var(--muted-2);
+  width: 28px;
+}
+.crop-zoom .slider-row {
+  flex: 1;
+  margin: 0;
 }

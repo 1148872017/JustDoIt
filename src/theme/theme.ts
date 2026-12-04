@@ -69,7 +69,8 @@ export function applyTheme(p: Personalization): void {
   const root = document.documentElement.style
   const accent = accentOf(p)
   const accent2 = mix(accent, '#ffffff', 0.16)
-  const s = Math.max(0.3, Math.min(1, p.surfaceOpacity / 100))
+  // 下限放到 0.06：原来 0.3 时在深色背景上几乎看不出区别
+  const s = Math.max(0.06, Math.min(1, p.surfaceOpacity / 100))
   const b = Math.max(0.4, Math.min(1, p.buttonOpacity / 100))
 
   root.setProperty('--accent', accent)
@@ -94,6 +95,8 @@ export function applyTheme(p: Personalization): void {
   root.setProperty('--bg-filter', p.bgBlur > 0 ? `blur(${p.bgBlur}px)` : 'none')
   // 横向长图 / 竖向长图：用 background-position 选显示区域
   root.setProperty('--bg-pos', `${p.bgPosX ?? 50}% ${p.bgPosY ?? 50}%`)
+  root.setProperty('--bg-zoom', String(p.bgZoom ?? 1))
+  root.setProperty('--bg-inset', p.bgBlur > 0 ? `${p.bgBlur * 2}px` : '0px')
 }
 
 /** 设置背景图（传 null 清除） */
