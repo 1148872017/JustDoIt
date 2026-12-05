@@ -9,7 +9,7 @@ import { countExercises } from '../../import/raw'
 import { trainingWeekdayOf } from '../../domain/week'
 import { SOUND_STYLES, previewSound } from '../../platform/sound'
 import { diagnoseNotifications, sendTestNotification, openExactAlarmSetting } from '../../platform/notify'
-import { probeTts, speak, openTtsInstall } from '../../platform/tts'
+import { probeTts, speak, openTtsInstall, listZhVoices, type VoiceInfo } from '../../platform/tts'
 import { WEEKDAY_LABEL } from '../../domain/types'
 import { APP_VERSION_LABEL } from '../../version'
 import { parseBackup } from '../../data/transfer'
@@ -42,6 +42,8 @@ export function SettingsPage({
   const [diagOpen, setDiagOpen] = useState(false)
   const [diagText, setDiagText] = useState('检测中…')
   const [tts, setTts] = useState<{ zh: boolean; detail: string } | null>(null)
+  const [voiceOpen, setVoiceOpen] = useState(false)
+  const [voices, setVoices] = useState<VoiceInfo[] | null>(null)
   const s = data.settings
 
   /* 进设置页就探一次中文引擎，播不出来时用户能立刻看到原因 */
@@ -306,7 +308,10 @@ export function SettingsPage({
                   showToast('系统语音引擎不支持中文，试试下面的「安装语音引擎」')
                   return
                 }
-                const ok = await speak('深蹲，第 2 组，10 次。休息 60 秒', { rate: s.ttsRate })
+                const ok = await speak('深蹲，第 2 组，10 次。休息 60 秒', {
+                  rate: s.ttsRate,
+                  voice: s.ttsVoice || undefined,
+                })
                 if (!ok) {
                   // 引擎声称支持中文，但语音包没下载 —— 只有试听能暴露出来
                   setTts({ zh: false, detail: '引擎支持中文，但语音包没下载（试听失败）' })
@@ -330,6 +335,25 @@ export function SettingsPage({
               安装语音引擎
             </button>
           )}
+        </div>
+
+        <div className="setting-item" style={{ opacity: s.ttsOn ? 1 : 0.45 }}>
+          <div>
+            <div className="label">音色</div>
+            <div className="desc">
+              {s.ttsVoice ? s.ttsVoice.replace(/-(local|network)$/i, '') : '系统默认'}
+            </div>
+          </div>
+          <button
+            className="pill"
+            style={{ flex: 'none' }}
+            onClick={async () => {
+              setVoiceOpen(true)
+              if (!voices) setVoices(await listZhVoices())
+            }}
+          >
+            选择
+          </button>
         </div>
 
         <div className="setting-item" style={{ opacity: s.ttsOn ? 1 : 0.45 }}>
@@ -542,6 +566,52 @@ export function SettingsPage({
           </button>
           <button className="btn danger" onClick={() => void doClear()}>
             确认清空
+          </button>
+        </div>
+      </Modal>
+
+      <Modal open={voiceOpen} title="选择音色" onClose={() => setVoiceOpen(false)}>
+        <div className="body">
+          点一下立即试听并生效。优先选「离线」的——「联网」音色断网时会播不出来。
+        </div>
+        {voices === null ? (
+          <div className="hint">读取音色列表…</div>
+        ) : voices.length === 0 ? (
+          <div className="hint">系统引擎没有可用的中文音色，只能保持默认。</div>
+        ) : (
+          <div className="voice-list">
+            <button
+              className={`voice-item ${s.ttsVoice ? '' : 'on'}`}
+              onClick={async () => {
+                await updateSettings({ ttsVoice: '' })
+                await speak('这是系统默认音色', { rate: s.ttsRate })
+              }}
+            >
+              <span className="v-name">系统默认</span>
+              <span className="v-tag">—</span>
+            </button>
+            {voices.map((v) => (
+              <button
+                key={v.uri}
+                className={`voice-item ${s.ttsVoice === v.uri ? 'on' : ''}`}
+                onClick={async () => {
+                  await updateSettings({ ttsVoice: v.uri })
+                  const ok = await speak('这是当前音色，深蹲，第 2 组，10 次', {
+                    rate: s.ttsRate,
+                    voice: v.uri,
+                  })
+                  if (!ok && !v.local) showToast('这个音色需要联网，当前播不出来')
+                }}
+              >
+                <span className="v-name">{v.label}</span>
+                <span className="v-tag">{v.local ? '离线' : '联网'}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="modal-actions">
+          <button className="btn secondary" onClick={() => setVoiceOpen(false)}>
+            关闭
           </button>
         </div>
       </Modal>

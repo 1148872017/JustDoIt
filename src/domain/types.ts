@@ -99,6 +99,8 @@ export interface Settings {
   ttsRate: number
   /** 最后 3 秒用语音报数（三、二、一） */
   ttsCountdown: boolean
+  /** 选中的音色（系统引擎的 voiceURI），空字符串 = 引擎默认 */
+  ttsVoice: string
   /**
    * 每日 / 每周的切换时刻（0–23 点整）。
    * 0 = 自然日（00:00 换天）；设成 6 表示凌晨 6 点前仍算前一天。
@@ -173,6 +175,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ttsOn: true,
   ttsRate: 1,
   ttsCountdown: true,
+  ttsVoice: '',
   weekResetHour: 0,
   settingsVersion: 2,
   resetHourMigrated: true,

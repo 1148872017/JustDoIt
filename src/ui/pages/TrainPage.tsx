@@ -238,7 +238,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     prevAnnouncePhase.current = state.phase
     if (!settings.ttsOn) return
     const text = announcementFor(prev, state)
-    if (text) void speak(text, { rate: settings.ttsRate })
+    if (text) void speak(text, { rate: settings.ttsRate, voice: settings.ttsVoice || undefined })
     // 只在阶段真正变化时触发；setIndex/exIndex 变化一定伴随阶段变化
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.phase, settings.ttsOn, settings.ttsRate])
@@ -328,7 +328,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
       if (cfg.soundOn) playTick(cfg.soundStyle)
       // 语音报数只报最后 3 秒；准备倒计时只有 3 秒，报数会立刻打断刚念的动作名，跳过
       if (sec <= 3 && wantVoice && s.phase !== 'SET_LEADIN') {
-        void speak(['一', '二', '三'][sec - 1] ?? String(sec), { rate: 1.15 })
+        void speak(['一', '二', '三'][sec - 1] ?? String(sec), { rate: 1.15, voice: cfg.ttsVoice || undefined })
       }
     }
   }
