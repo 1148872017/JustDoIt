@@ -282,6 +282,43 @@ async function cancelById(id: number): Promise<void> {
 
 /** 撤掉待发通知（回到前台、跳过、退出时调用） */
 /**
+ * 立刻发一条通知，不走 AlarmManager。
+ *
+ * 部分国产 ROM 会把后台的精确闹钟推迟几十秒（实测 44s），
+ * 但到点那一刻 WebView 的 JS 通常还活着 —— 与其等系统闹钟，不如自己发。
+ * 系统闹钟保留作兜底（JS 真被冻结时才用得上）。
+ */
+export async function postCountdownNow(
+  title: string,
+  body: string,
+  silent = true,
+): Promise<boolean> {
+  if (!isNative()) return false
+  try {
+    const { registerPlugin } = await import('@capacitor/core')
+    const P = registerPlugin<any>('CountdownNotify')
+    await P.post({ title, body, silent })
+    pushTrace('post', `立刻投递「${title}」silent=${silent ? 1 : 0}`)
+    return true
+  } catch (e) {
+    pushTrace('post', `失败：${e instanceof Error ? e.message : String(e)}`)
+    return false
+  }
+}
+
+/** 这条倒计时通知是否还排在系统队列里（false = 已经投递或已被取消） */
+export async function isCountdownPending(): Promise<boolean> {
+  if (!isNative()) return false
+  try {
+    const { LN } = await getLN()
+    const pending = await LN.getPending()
+    return pending.notifications.some((n: any) => n.id === NOTIFY_ID)
+  } catch {
+    return false
+  }
+}
+
+/**
  * 只撤销「还在队列里、尚未投递」的通知。
  *
  * 回前台时如果无条件 cancel，会把已经弹出来的那条从通知栏删掉 ——

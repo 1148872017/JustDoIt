@@ -40,6 +40,8 @@ import {
   ensureNotifyPermission,
   scheduleStretchReminder,
   pushTrace,
+  postCountdownNow,
+  isCountdownPending,
 } from '../../platform/notify'
 import { speak, stopTts } from '../../platform/tts'
 import { pushBackHandler } from '../../platform/backButton'
@@ -146,16 +148,52 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
      */
     const fresh = (dueAt: number | null) => !dueAt || Date.now() - dueAt < 4000
 
+    /**
+     * 后台到点时，JS 往往还活着（日志能证明），但系统闹钟可能被推迟几十秒。
+     * 所以这里主动发通知：先撤掉系统闹钟（避免 40 秒后又来一条），再立刻投递。
+     * App 内已经用 WebAudio 播了铃声，通知就静音，免得两个声音叠在一起。
+     */
+    const pushNow = (title: string, body: string) => {
+      void (async () => {
+        /**
+         * 分两种情况：
+         * - 闹钟已经准点投递（大多数手机）→ 什么都不用做，否则会响两次
+         * - 闹钟还压在队列里（国产 ROM 会推迟几十秒）→ 撤掉它，自己立刻发
+         */
+        const stillPending = await isCountdownPending()
+        if (!stillPending) {
+          pushTrace('post', '跳过：系统闹钟已准点投递')
+          return
+        }
+        await cancelCountdown('后台到点，改由 JS 即时投递')
+        // 声音交给通知（系统级播放），不依赖 WebView 的音频通道
+        await postCountdownNow(title, body, false)
+      })()
+    }
+
+    const cur = state.exercises[state.exIndex]
+    const name = cur?.name ?? ''
+    const setLabel = `第 ${state.setIndex + 1} / ${cur?.sets ?? 1} 组`
+
     if (state.phase === 'SET_TIMEUP') {
       if (fresh(state.timeUpAt)) {
-        if (settings.vibrateOnTimeUp) haptics.startContinuous()
-        if (settings.soundOn) playAlarm(settings.soundStyle, 3)
+        if (appActiveRef.current) {
+          if (settings.vibrateOnTimeUp) haptics.startContinuous()
+          if (settings.soundOn) playAlarm(settings.soundStyle, 3)
+        } else if (cur) {
+          // 后台：只发通知，声音和震动都由通知负责，避免双份
+          pushNow('动作时间到', `「${name}」${setLabel}完成，该休息了`)
+        }
       }
     }
     if (state.phase === 'REST_ALARM') {
       if (fresh(state.restEndAt)) {
-        haptics.alarmPattern()
-        if (settings.soundOn) playAlarm(settings.soundStyle, 2)
+        if (appActiveRef.current) {
+          haptics.alarmPattern()
+          if (settings.soundOn) playAlarm(settings.soundStyle, 2)
+        } else if (cur) {
+          pushNow('休息结束', `该练「${name}」${setLabel}了`)
+        }
       }
     }
     if (state.phase === 'SESSION_DONE' && prev !== 'SESSION_DONE') {
