@@ -36,6 +36,10 @@ async function getLN() {
 }
 
 let channelReady = false
+/** 最近一次排期的目标时间，用来算「实际投递延迟」 */
+let lastScheduledAt = 0
+/** 投递回调只注册一次 */
+let deliveredHooked = false
 
 /* ---------------- 排期追踪 ----------------
  * 后台通知「该响没响」这类问题靠猜没用，必须知道那一刻到底发生了什么：
@@ -139,6 +143,30 @@ export async function openExactAlarmSetting(): Promise<void> {
 }
 
 /** 建一个带声音的高优先级渠道，否则 Android 8+ 默认静音 */
+/**
+ * 注册「通知已到达」监听。
+ *
+ * 系统闹钟什么时候触发、通知什么时候真正投递，JS 看不到；
+ * 但插件投递时会触发 localNotificationReceived，在这里打点就能算出真实延迟。
+ * （JS 被冻结时这个时间戳会偏晚，但那时阶段切换的时间戳也会同步偏晚，可以对照看）
+ */
+async function ensureDeliveredHook(LN: any): Promise<void> {
+  if (deliveredHooked) return
+  deliveredHooked = true
+  try {
+    await LN.addListener('localNotificationReceived', (n: any) => {
+      if (n?.id !== NOTIFY_ID) return
+      const delay = lastScheduledAt ? Date.now() - lastScheduledAt : 0
+      pushTrace(
+        'delivered',
+        `id=${n.id} 计划 ${hhmmss(lastScheduledAt)} 实到 ${hhmmss(Date.now())} 延迟 ${delay}ms`,
+      )
+    })
+  } catch {
+    deliveredHooked = false
+  }
+}
+
 async function ensureChannel(LN: any): Promise<void> {
   if (channelReady) return
   try {
@@ -156,6 +184,7 @@ async function ensureChannel(LN: any): Promise<void> {
   } catch {
     /* 渠道已存在或平台不支持 */
   }
+  await ensureDeliveredHook(LN)
   channelReady = true
 }
 
@@ -193,6 +222,7 @@ async function schedule(id: number, notice: CountdownNotice, extra?: Record<stri
     }
     await LN.cancel({ notifications: [{ id }] }).catch(() => {})
 
+    lastScheduledAt = notice.at
     await LN.schedule({
       notifications: [
         {
