@@ -2473,3 +2473,20 @@ select:focus {
 .btn.success:active {
   background: linear-gradient(180deg, #29bd6e, #12914f);
 }
+
+/* 弹窗右下角的次要动作（小号文字，不抢主按钮的注意力） */
+.modal-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+.link-quiet {
+  font-size: 11.5px;
+  color: var(--muted-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 4px 2px;
+}
+.link-quiet:active {
+  color: var(--muted);
+}

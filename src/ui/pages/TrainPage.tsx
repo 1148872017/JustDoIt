@@ -514,6 +514,18 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
             开始休息
           </button>
         </div>
+        <div className="modal-foot">
+          <button
+            className="link-quiet"
+            onClick={() => {
+              setRestPicker(false)
+              haptics.stop()
+              onExit(false)
+            }}
+          >
+            直接退出，不提醒
+          </button>
+        </div>
       </Modal>
 
       <Modal open={exitConfirm} title="结束本次训练？" onClose={() => setExitConfirm(false)}>
@@ -733,9 +745,6 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
             </button>
             <button className="btn secondary" onClick={() => setRestPicker(true)}>
               休息一下再拉伸
-            </button>
-            <button className="btn ghost" onClick={requestExit}>
-              先退出，稍后拉伸
             </button>
           </div>
         ) : toWorkout ? (
