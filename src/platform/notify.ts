@@ -35,17 +35,64 @@ async function getLN() {
 }
 
 let channelReady = false
-/** 是否真的收到过「切后台」事件——用来验证前后台监听是否生效 */
-let sawBackgroundAt = 0
 
-export function markBackground(): void {
-  sawBackgroundAt = Date.now()
+/* ---------------- 排期追踪 ----------------
+ * 后台通知「该响没响」这类问题靠猜没用，必须知道那一刻到底发生了什么：
+ * 是没排进去、被自己撤了、还是排了但系统没投递。
+ * 记最近 60 条，存 localStorage，重启后还在。
+ */
+const TRACE_KEY = 'justdoit:notify-trace'
+const TRACE_MAX = 60
+
+function hhmmss(ts: number): string {
+  const d = new Date(ts)
+  const p2 = (n: number) => String(n).padStart(2, '0')
+  return `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`
 }
 
+export function pushTrace(tag: string, msg: string): void {
+  try {
+    const raw = localStorage.getItem(TRACE_KEY)
+    const arr: { t: number; tag: string; msg: string }[] = raw ? JSON.parse(raw) : []
+    arr.push({ t: Date.now(), tag, msg })
+    while (arr.length > TRACE_MAX) arr.shift()
+    localStorage.setItem(TRACE_KEY, JSON.stringify(arr))
+  } catch {
+    /* 存储不可用就算了，别影响通知 */
+  }
+}
+
+export function dumpNotifyTrace(limit = 16): string {
+  try {
+    const raw = localStorage.getItem(TRACE_KEY)
+    const arr: { t: number; tag: string; msg: string }[] = raw ? JSON.parse(raw) : []
+    if (!arr.length) return '（暂无记录）'
+    return arr
+      .slice(-limit)
+      .map((r) => `${hhmmss(r.t)} ${r.tag.padEnd(8)} ${r.msg}`)
+      .join('\n')
+  } catch {
+    return '（读取失败）'
+  }
+}
+
+export function clearNotifyTrace(): void {
+  try {
+    localStorage.removeItem(TRACE_KEY)
+  } catch {
+    /* noop */
+  }
+}
+/** 从追踪日志里找最近一次切后台——内存变量重载就丢，日志不会 */
 export function backgroundSeenLabel(): string {
-  if (!sawBackgroundAt) return '未收到过（说明前后台监听可能没生效）'
-  const d = new Date(sawBackgroundAt)
-  return `有记录（${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}）`
+  try {
+    const raw = localStorage.getItem(TRACE_KEY)
+    const arr: { t: number; tag: string; msg: string }[] = raw ? JSON.parse(raw) : []
+    const last = [...arr].reverse().find((r) => r.tag === 'appstate' && r.msg.includes('后台'))
+    return last ? `有记录（${hhmmss(last.t)}）` : '未收到过（说明前后台监听可能没生效）'
+  } catch {
+    return '无法读取'
+  }
 }
 
 export interface ScheduleResult {
@@ -121,16 +168,28 @@ async function schedule(id: number, notice: CountdownNotice, extra?: Record<stri
   if (!isNative()) return { ok: false, reason: 'web' }
 
   const permitted = await ensureNotifyPermission()
-  if (!permitted) return { ok: false, reason: 'no-permission' }
+  if (!permitted) {
+    pushTrace('schedule', `id=${id} 失败：无通知权限`)
+    return { ok: false, reason: 'no-permission' }
+  }
 
+  /**
+   * 精确闹钟未授权时**不再放弃排期**。
+   * 插件内部会检测 canScheduleExactAlarms()，没权限就退化成 setAndAllowWhileIdle——
+   * 可能晚几秒，但一定会响。之前的写法直接 return，等于「权限没给就永远收不到」，
+   * 表现就是「休息结束回 APP 才响」。
+   */
   const exact = await checkExactAlarm()
-  if (exact === 'denied') return { ok: false, reason: 'no-exact-alarm' }
 
   try {
     const { LN } = await getLN()
     await ensureChannel(LN)
+    // 先判断再取消：时间太近时如果先 cancel 再 return，会把已经排好的那条白毁掉
+    if (notice.at <= Date.now() + 800) {
+      pushTrace('schedule', `id=${id} 跳过：时间太近（${hhmmss(notice.at)}）`)
+      return { ok: false, reason: 'not-scheduled', detail: '时间太近' }
+    }
     await LN.cancel({ notifications: [{ id }] }).catch(() => {})
-    if (notice.at <= Date.now() + 800) return { ok: false, reason: 'not-scheduled', detail: '时间太近' }
 
     await LN.schedule({
       notifications: [
@@ -150,8 +209,13 @@ async function schedule(id: number, notice: CountdownNotice, extra?: Record<stri
     // 排完立刻确认真的进了系统队列，否则等于没排
     const pending = await LN.getPending()
     const found = pending.notifications.some((n: any) => n.id === id)
+    pushTrace(
+      'schedule',
+      `id=${id} at=${hhmmss(notice.at)} exact=${exact} → ${found ? '已入队' : '未入队'}`,
+    )
     return found ? { ok: true } : { ok: false, reason: 'not-scheduled' }
   } catch (e) {
+    pushTrace('schedule', `id=${id} 异常：${e instanceof Error ? e.message : String(e)}`)
     return { ok: false, reason: 'error', detail: e instanceof Error ? e.message : String(e) }
   }
 }
@@ -185,7 +249,8 @@ async function cancelById(id: number): Promise<void> {
 }
 
 /** 撤掉待发通知（回到前台、跳过、退出时调用） */
-export async function cancelCountdown(): Promise<void> {
+export async function cancelCountdown(why = ''): Promise<void> {
+  pushTrace('cancel', `id=${NOTIFY_ID} ${why}`)
   await cancelById(NOTIFY_ID)
 }
 
@@ -242,6 +307,9 @@ export async function diagnoseNotifications(): Promise<string> {
     const ids = pending.notifications.map((n: any) => n.id)
     lines.push(`待发通知：${ids.length ? ids.join('、') : '无'}`)
     lines.push(`切后台事件：${backgroundSeenLabel()}`)
+    lines.push('')
+    lines.push('最近记录：')
+    lines.push(dumpNotifyTrace(12))
   } catch (e) {
     lines.push('检测失败：' + (e instanceof Error ? e.message : String(e)))
   }

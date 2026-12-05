@@ -38,7 +38,7 @@ import {
   cancelCountdown,
   ensureNotifyPermission,
   scheduleStretchReminder,
-  markBackground,
+  pushTrace,
 } from '../../platform/notify'
 import { speak, stopTts } from '../../platform/tts'
 import { pushBackHandler } from '../../platform/backButton'
@@ -132,15 +132,30 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
 
     if (prev === 'SET_TIMEUP' && state.phase !== 'SET_TIMEUP') haptics.stop()
 
-    // 只在真正处于前台时才撤销：后台里这一刻通知正要弹，撤了就永远收不到
-    if (appActiveRef.current) void cancelCountdown()
+    /**
+     * 这里原来有一句 cancelCountdown()：阶段变化时把待发通知撤掉。
+     * 但阶段切换正好发生在「到点」那一刻，和系统投递抢跑 ——
+     * 后台时会把刚要弹的通知撤掉（表现：有铃声、没通知）。
+     * 现在改成「提前 1.2 秒撤」（见下面的 notifyPlan effect），这里只记录。
+     */
+    pushTrace('phase', `${prev} → ${state.phase}`)
+    /**
+     * 补响保护：后台被冻结时，回到前台的那一刻才补跑 tick，会直接跳到「时间到」。
+     * 如果这时已经过去好几秒，铃声再响就是「一打开 App 就吵」，所以要判断是否还新鲜。
+     */
+    const fresh = (dueAt: number | null) => !dueAt || Date.now() - dueAt < 4000
+
     if (state.phase === 'SET_TIMEUP') {
-      if (settings.vibrateOnTimeUp) haptics.startContinuous()
-      if (settings.soundOn) playAlarm(settings.soundStyle, 3)
+      if (fresh(state.timeUpAt)) {
+        if (settings.vibrateOnTimeUp) haptics.startContinuous()
+        if (settings.soundOn) playAlarm(settings.soundStyle, 3)
+      }
     }
     if (state.phase === 'REST_ALARM') {
-      haptics.alarmPattern()
-      if (settings.soundOn) playAlarm(settings.soundStyle, 2)
+      if (fresh(state.restEndAt)) {
+        haptics.alarmPattern()
+        if (settings.soundOn) playAlarm(settings.soundStyle, 2)
+      }
     }
     if (state.phase === 'SESSION_DONE' && prev !== 'SESSION_DONE') {
       haptics.stop()
@@ -215,7 +230,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     if (!notifyPlan) {
       // 关键：只有在前台才撤。后台里 JS 只是被节流仍在跑，
       // 这时撤掉等于把刚要弹的通知自己取消——表现就是「有声无通知」。
-      if (appActiveRef.current) void cancelCountdown()
+      if (appActiveRef.current) void cancelCountdown('plan-null')
       return
     }
     void scheduleCountdown(notifyPlan).then((r) => {
@@ -223,13 +238,25 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
       if (r.reason === 'web') return
       notifyWarnedRef.current = true
       showToast(
-        r.reason === 'no-exact-alarm'
-          ? '精确闹钟未授权，后台可能不提醒（设置 → 通知自检）'
-          : r.reason === 'no-permission'
-            ? '通知权限未开启，后台不提醒'
+        r.reason === 'no-permission'
+          ? '通知权限未开启，后台不提醒'
+          : r.reason === 'no-exact-alarm'
+            ? '精确闹钟未授权，后台提醒可能延迟（设置 → 通知自检）'
             : '通知排期失败，后台可能不提醒',
       )
     })
+
+    /**
+     * 前台时提前 1.2 秒把通知撤掉，避免和 App 内铃声重复。
+     * 用定时器而不是「阶段变化时撤」：定时器在后台被冻结/节流时不会执行，
+     * 通知就安全地留在系统队列里；万一执行了，appActiveRef 也会拦住。
+     */
+    const lead = notifyPlan.at - Date.now() - 1200
+    if (lead <= 0) return
+    const timer = window.setTimeout(() => {
+      if (appActiveRef.current) void cancelCountdown('pre-due')
+    }, lead)
+    return () => window.clearTimeout(timer)
   }, [notifyPlan?.at, notifyPlan?.title, notifyPlan?.body])
 
   /* 语音播报：只在阶段变化时说一句，内容由纯函数推导（domain/announce） */
@@ -249,11 +276,13 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   /* 切后台时补排一次，回前台时撤掉（前台有 App 内声音兜底） */
   useEffect(() => {
     const handle = (active: boolean) => {
+      // 两个来源（visibilitychange / appStateChange）会各报一次，重复的直接忽略
+      if (appActiveRef.current === active) return
       appActiveRef.current = active
+      pushTrace('appstate', active ? '回到前台' : '切到后台')
       if (active) {
         void cancelCountdown()
       } else {
-        markBackground()
         if (notifyPlanRef.current) void scheduleCountdown(notifyPlanRef.current)
       }
     }
