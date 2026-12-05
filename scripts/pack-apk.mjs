@@ -24,24 +24,12 @@ const mb = (fs.statSync(dest).size / 1024 / 1024).toFixed(1)
 console.log(`✓ JustDoIt-debug_v${version}.apk  (${mb} MB)`)
 
 /**
- * 同步 update.json：App 的「检查更新」在没有 Release 附件时会读这个文件。
- * 放在仓库根目录，raw.githubusercontent 可以直接取到。
- *
- * 同时把当前 APK 放一份到 releases/，走 raw 直链下载——
- * 这样即使 Release 里没上传附件，「去下载」也能拿到包。
+ * 同步 update.json：App 的「检查更新」会同时读 Releases 和这个文件。
+ * 正常路径是 CI 把 APK 传到 Release 附件（App 优先用附件直链，走 GitHub CDN），
+ * 这里只做兜底：指向 releases 页面，附件没传上去时用户也能手动挑包。
  */
 const updatePath = path.join(ROOT, 'update.json')
-const REPO = '1148872017/JustDoIt'
-const releaseUrl = `https://raw.githubusercontent.com/${REPO}/main/releases/${path.basename(dest)}`
-
-// 清掉 releases/ 里的旧包，只留当前版本（历史版本仍在 git 里，工作区保持干净）
-const relDir = path.join(ROOT, 'releases')
-fs.mkdirSync(relDir, { recursive: true })
-for (const f of fs.readdirSync(relDir)) {
-  if (f.endsWith('.apk') && f !== path.basename(dest)) fs.unlinkSync(path.join(relDir, f))
-}
-fs.copyFileSync(dest, path.join(relDir, path.basename(dest)))
-console.log(`✓ releases/${path.basename(dest)}`)
+const releaseUrl = 'https://github.com/1148872017/JustDoIt/releases/latest'
 const prev = fs.existsSync(updatePath) ? JSON.parse(fs.readFileSync(updatePath, 'utf8')) : null
 fs.writeFileSync(
   updatePath,
