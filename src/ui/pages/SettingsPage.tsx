@@ -11,7 +11,8 @@ import { SOUND_STYLES, previewSound } from '../../platform/sound'
 import { diagnoseNotifications, sendTestNotification, openExactAlarmSetting } from '../../platform/notify'
 import { probeTts, speak, openTtsInstall, listZhVoices, type VoiceInfo } from '../../platform/tts'
 import { WEEKDAY_LABEL } from '../../domain/types'
-import { APP_VERSION_LABEL } from '../../version'
+import { APP_VERSION, APP_VERSION_LABEL } from '../../version'
+import { checkUpdate, openDownloadPage, type UpdateInfo } from '../../platform/update'
 import { parseBackup } from '../../data/transfer'
 
 function fmtTime(ts: number): string {
@@ -44,7 +45,26 @@ export function SettingsPage({
   const [tts, setTts] = useState<{ zh: boolean; detail: string } | null>(null)
   const [voiceOpen, setVoiceOpen] = useState(false)
   const [voices, setVoices] = useState<VoiceInfo[] | null>(null)
+  const [checking, setChecking] = useState(false)
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null)
+  const [updateOpen, setUpdateOpen] = useState(false)
   const s = data.settings
+
+  const runUpdateCheck = async (silent: boolean) => {
+    setChecking(true)
+    const r = await checkUpdate(APP_VERSION)
+    setChecking(false)
+    if (r.error) {
+      if (!silent) showToast(r.error)
+      return
+    }
+    if (!r.latest) {
+      if (!silent) showToast('已是最新版本 ' + APP_VERSION_LABEL)
+      return
+    }
+    setUpdateInfo(r.latest)
+    setUpdateOpen(true)
+  }
 
   /* 进设置页就探一次中文引擎，播不出来时用户能立刻看到原因 */
   useEffect(() => {
@@ -76,6 +96,12 @@ export function SettingsPage({
     setConfirmClear(false)
     showToast('已清空训练数据')
   }
+
+  /* 打开「关于」时静默查一次，有新版本才弹窗 */
+  useEffect(() => {
+    if (section === 'about') void runUpdateCheck(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [section])
 
   /* 二级页：物理返回先回设置根目录，而不是直接退出设置 */
   useEffect(() => {
@@ -491,6 +517,10 @@ export function SettingsPage({
               <span>版本</span>
               <span className="right">{APP_VERSION_LABEL}</span>
             </div>
+            <button className="list-link" onClick={() => void runUpdateCheck(false)} disabled={checking}>
+              <span>检查更新</span>
+              <span className="right">{checking ? '检查中…' : '›'}</span>
+            </button>
             <div className="list-link" style={{ cursor: 'default' }}>
               <span>数据位置</span>
               <span className="right">本机 IndexedDB</span>
@@ -566,6 +596,32 @@ export function SettingsPage({
           </button>
           <button className="btn danger" onClick={() => void doClear()}>
             确认清空
+          </button>
+        </div>
+      </Modal>
+
+      <Modal open={updateOpen} title={`发现新版本 v${updateInfo?.version ?? ''}`} onClose={() => setUpdateOpen(false)}>
+        <div className="body">
+          当前 {APP_VERSION_LABEL}
+          {updateInfo?.notes ? (
+            <>
+              {'\n\n'}
+              {updateInfo.notes}
+            </>
+          ) : null}
+        </div>
+        <div className="modal-actions">
+          <button
+            className="btn primary"
+            onClick={() => {
+              if (updateInfo?.url) void openDownloadPage(updateInfo.url)
+              setUpdateOpen(false)
+            }}
+          >
+            去下载
+          </button>
+          <button className="btn secondary" onClick={() => setUpdateOpen(false)}>
+            稍后
           </button>
         </div>
       </Modal>

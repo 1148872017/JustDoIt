@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { parseScheme, parseRest, parseSubstitutes, parseWeekday, buildScheme, canUseForm } from '../scheme'
 import { forceGifLoop } from '../../platform/gifLoop'
 import { announcementFor } from '../announce'
+import { isNewer } from '../../platform/update'
 import { weekKeyOf, trainingWeekdayOf, nextResetAt, trainingDayKey } from '../week'
 import {
   begin,
@@ -735,5 +736,18 @@ describe('语音播报文案（阶段变化推导）', () => {
   it('阶段没变就不说话', () => {
     const s = mk()
     expect(announcementFor('SET_READY', s)).toBeNull()
+  })
+})
+
+describe('版本比较（在线升级）', () => {
+  it.each([
+    ['1.10.0', '1.9.2', true],
+    ['1.9.2', '1.10.0', false],
+    ['v1.10.0', '1.9.9', true],
+    ['2.0.0', '1.99.99', true],
+    ['1.9.2', '1.9.2', false],
+    ['1.9.3', '1.9.2', true],
+  ])('%s 比 %s 新？%s', (a, b, expected) => {
+    expect(isNewer(a as string, b as string)).toBe(expected)
   })
 })

@@ -7,10 +7,10 @@ Android 工程已生成在 `android/`，Web 产物已同步，插件（`@capacit
 
 | 项 | 状态 |
 |---|---|
-| Android Studio | ✅ `D:\Program Files\Android\Android Studio` |
+| Android Studio | ✅ `%LOCALAPPDATA%\Programs\Android Studio` |
 | 内置 JDK（JBR） | ⚠️ 25.0.4 —— 太新，Gradle 8.2.1 跑不了 |
-| **JDK 17** | ✅ 已装到 `C:\Users\YJC\.jdks\temurin-17`（Temurin 17.0.21.1） |
-| Android SDK | ✅ `C:\Users\YJC\AppData\Local\Android\Sdk` |
+| **JDK 17** | ✅ 已装到 `%USERPROFILE%\.jdks\temurin-17`（Temurin 17.0.21.1） |
+| Android SDK | ✅ `%USERPROFILE%\AppData\Local\Android\Sdk` |
 | 已装平台 | `android-34` + `android-37.0`，build-tools `36.0.0` |
 | 模拟器 | ✅ `Medium_Phone_API_37.0` |
 | 构建缓存 | ✅ `~/.gradle` 已预热（约 900MB），二次构建约 40 秒 |
@@ -22,13 +22,13 @@ Android 工程已生成在 `android/`，Web 产物已同步，插件（`@capacit
 
 ### 1. 打开工程
 
-Android Studio → Open → 选 `D:\AI_Workspace\Project\JustDoIt\android` → Trust Project。
+Android Studio → Open → 选 `<项目目录>\android` → Trust Project。
 
 ### 2. 把 Gradle JDK 指到 17
 
 `File → Settings → Build, Execution, Deployment → Build Tools → Gradle`
 
-右侧 **Gradle JDK** → **Add JDK…** → 选目录 `C:\Users\YJC\.jdks\temurin-17` → OK。
+右侧 **Gradle JDK** → **Add JDK…** → 选目录 `%USERPROFILE%\.jdks\temurin-17` → OK。
 
 > 如果下拉里已经出现 `temurin-17`，直接选它。
 > 不要用 `jbr-25`，也不要用系统的 JDK 1.8。
@@ -55,8 +55,8 @@ Android Studio → Open → 选 `D:\AI_Workspace\Project\JustDoIt\android` → T
 ```bash
 npm run build:android
 cd android
-set JAVA_HOME=C:\Users\YJC\.jdks\temurin-17
-set ANDROID_HOME=C:\Users\YJC\AppData\Local\Android\Sdk
+set JAVA_HOME=%USERPROFILE%\.jdks\temurin-17
+set ANDROID_HOME=%USERPROFILE%\AppData\Local\Android\Sdk
 gradlew.bat assembleDebug
 ```
 

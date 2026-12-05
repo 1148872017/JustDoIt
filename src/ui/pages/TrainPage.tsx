@@ -550,7 +550,7 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
           <button className="btn secondary" onClick={() => setSkipExConfirm(false)}>
             取消
           </button>
-          <button className="btn primary" onClick={onSkipExercise}>
+          <button className="btn danger" onClick={onSkipExercise}>
             确认跳过
           </button>
         </div>
@@ -669,8 +669,8 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
           <button className="btn secondary" onClick={onPlus15}>
             +15s 继续
           </button>
-          <button className="btn primary" onClick={onComplete}>
-            完 成
+          <button className="btn success" onClick={onComplete}>
+            ✓　完 成
           </button>
         </div>
         {overlays}
@@ -820,11 +820,11 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
       )}
       {state.phase === 'SET_READY' ? (
         <button className="btn primary" onClick={onBegin}>
-          开 始
+          ▶　开 始
         </button>
       ) : (
-        <button className="btn primary" onClick={onComplete}>
-          完 成
+        <button className="btn success" onClick={onComplete}>
+          ✓　完 成
         </button>
       )}
       <div className="btn-row">

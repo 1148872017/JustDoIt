@@ -2463,3 +2463,13 @@ select:focus {
   font-size: 11px;
   color: var(--muted-2);
 }
+
+/* 「完成」用绿色：和「开始」的主色橙形成强对比，避免连点漏按 */
+.btn.success {
+  background: linear-gradient(180deg, #2fd07a, #14a35c);
+  color: #ffffff;
+  box-shadow: 0 10px 28px rgba(20, 163, 92, 0.3);
+}
+.btn.success:active {
+  background: linear-gradient(180deg, #29bd6e, #12914f);
+}

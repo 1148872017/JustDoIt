@@ -1,7 +1,7 @@
 {
   "name": "justdoit",
   "private": true,
-  "version": "1.9.2",
+  "version": "1.10.0",
   "type": "module",
   "description": "JustDoIt · 训练记录器（Web 核心 + Capacitor 壳）",
   "scripts": {
@@ -19,6 +19,7 @@
     "@capacitor-community/text-to-speech": "^5.0.0",
     "@capacitor/android": "^6.2.4",
     "@capacitor/app": "^6.0.3",
+    "@capacitor/browser": "^6.0.6",
     "@capacitor/cli": "^6.2.4",
     "@capacitor/core": "^6.2.4",
     "@capacitor/filesystem": "^6.0.4",

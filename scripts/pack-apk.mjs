@@ -23,6 +23,27 @@ fs.copyFileSync(src, dest)
 const mb = (fs.statSync(dest).size / 1024 / 1024).toFixed(1)
 console.log(`✓ JustDoIt-debug_v${version}.apk  (${mb} MB)`)
 
+/**
+ * 同步 update.json：App 的「检查更新」在没有 Release 时会读这个文件。
+ * 放在仓库根目录，raw.githubusercontent 可以直接取到。
+ */
+const updatePath = path.join(ROOT, 'update.json')
+const releaseUrl = 'https://github.com/1148872017/JustDoIt/releases/latest'
+const prev = fs.existsSync(updatePath) ? JSON.parse(fs.readFileSync(updatePath, 'utf8')) : null
+fs.writeFileSync(
+  updatePath,
+  JSON.stringify(
+    {
+      version,
+      url: releaseUrl,
+      notes: prev && prev.version === version ? prev.notes : `v${version}，详见 CHANGELOG.md`,
+    },
+    null,
+    2,
+  ) + '\n',
+)
+console.log(`✓ update.json → v${version}`)
+
 // 顺手清理旧版本，避免根目录堆一堆包（只删自己生成的那种命名）
 const keep = path.basename(dest)
 for (const f of fs.readdirSync(ROOT)) {
