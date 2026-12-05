@@ -1,0 +1,64 @@
+name: Release APK
+
+# 打 tag 就自动编译并把 APK 传到 Release 附件里。
+# 用 GitHub 自带的 GITHUB_TOKEN，不需要任何人给 PAT。
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 构建前端并同步到 Android 工程
+        run: npm run build:android
+
+      # 本地用的是腾讯 Gradle 镜像，海外 runner 上可能很慢，换回官方源
+      - name: 切换 Gradle 分发源
+        run: |
+          node -e "
+          const fs = require('fs');
+          const p = 'android/gradle/wrapper/gradle-wrapper.properties';
+          const s = fs.readFileSync(p, 'utf8')
+            .replace('mirrors.cloud.tencent.com/gradle/', 'services.gradle.org/distributions/');
+          fs.writeFileSync(p, s);
+          console.log(s.split('\n').find((l) => l.includes('distributionUrl')));
+          "
+
+      - name: 编译 debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: 按版本号重命名
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk "JustDoIt-debug_${GITHUB_REF_NAME}.apk"
+          ls -lh JustDoIt-debug_*.apk
+
+      - name: 上传到 Release 附件
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
+          files: JustDoIt-debug_*.apk
+          fail_on_unmatched_files: true
+          generate_release_notes: true
