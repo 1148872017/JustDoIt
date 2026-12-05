@@ -10,7 +10,8 @@
  * 2. SCHEDULE_EXACT_ALARM（Android 12+ 精确闹钟，需用户单独授权）
  * 任一不满足，schedule 会抛异常；不检查就只能「点了没反应」。
  */
-const CHANNEL_ID = 'countdown'
+/** 必须和 MainActivity.CHANNEL_ID 一致；渠道设置不可变，改配置只能换 id */
+const CHANNEL_ID = 'countdown_v2'
 /** res/raw/countdown.wav —— 自带的提示音，不依赖系统铃声 */
 const SOUND_RES = 'countdown'
 const NOTIFY_ID = 1001
@@ -150,6 +151,7 @@ async function ensureChannel(LN: any): Promise<void> {
       sound: SOUND_RES,
       vibration: true,
       lights: true,
+      // 注意：震动节奏（pattern）插件设不了，由 MainActivity 在原生层创建时指定
     })
   } catch {
     /* 渠道已存在或平台不支持 */
@@ -301,7 +303,11 @@ export async function diagnoseNotifications(): Promise<string> {
 
     const chans = await LN.listChannels().catch(() => null)
     const mine = chans?.channels?.find((c: any) => c.id === CHANNEL_ID)
-    lines.push(`通知渠道：${mine ? '已创建' : '尚未创建（进入训练后自动创建）'}`)
+    lines.push(
+      mine
+        ? `通知渠道：${CHANNEL_ID}（震动${mine.vibration ? '开' : '关'} · 重要度 ${mine.importance ?? '?'}）`
+        : `通知渠道：尚未创建（进入训练后自动创建）`,
+    )
 
     const pending = await LN.getPending()
     const ids = pending.notifications.map((n: any) => n.id)
