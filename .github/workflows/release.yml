@@ -31,7 +31,19 @@ jobs:
       - name: 构建前端并同步到 Android 工程
         run: npm run build:android
 
-      # 本地用的是腾讯 Gradle 镜像，海外 runner 上可能很慢，换回官方源
+      # 本地在国内，仓库里 aliyun 镜像排在 google() 前面；
+      # 海外 runner 访问阿里云经常超时，这里把它们摘掉，只用官方源
+      - name: 去掉国内镜像源
+        run: |
+          node -e "
+          const fs = require('fs');
+          const p = 'android/build.gradle';
+          const before = fs.readFileSync(p, 'utf8');
+          const after = before.replace(/^\s*maven \{ url 'https:\/\/maven\.aliyun\.com[^\n]*\n/gm, '');
+          fs.writeFileSync(p, after);
+          console.log('移除 aliyun 仓库行数:', before.split('aliyun').length - after.split('aliyun').length);
+          "
+
       - name: 切换 Gradle 分发源
         run: |
           node -e "
@@ -43,11 +55,19 @@ jobs:
           console.log(s.split('\n').find((l) => l.includes('distributionUrl')));
           "
 
+      - name: 环境自检
+        run: |
+          java -version 2>&1 | head -2
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME/platforms" 2>/dev/null | tail -5
+          ls "$ANDROID_HOME/build-tools" 2>/dev/null | tail -3
+
       - name: 编译 debug APK
         run: |
+          set -o pipefail
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee ../build.log
 
       - name: 按版本号重命名
         run: |
@@ -62,3 +82,13 @@ jobs:
           files: JustDoIt-debug_*.apk
           fail_on_unmatched_files: true
           generate_release_notes: true
+
+      # 失败时把构建日志也挂上去，方便远程排查（日志接口要鉴权，读不到）
+      - name: 失败时上传构建日志
+        if: failure()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }} (构建失败)
+          files: build.log
+          fail_on_unmatched_files: false
