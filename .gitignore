@@ -22,6 +22,8 @@ vite.config.ts.timestamp-*
 # 签名与密钥（千万别提交）
 *.jks
 *.keystore
+# 例外：debug 签名固定用仓库里这份，本地和 CI 才能签出同一个包
+!android/app/debug.keystore
 *.p12
 *.pem
 .env

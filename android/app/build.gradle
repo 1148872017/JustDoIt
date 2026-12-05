@@ -7,8 +7,8 @@ android {
         applicationId "app.justdoit.training"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 28
-        versionName "1.10.4"
+        versionCode 29
+        versionName "1.10.5"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,7 +16,25 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    /**
+     * 显式指定 debug 签名。
+     *
+     * 不写的话 Gradle 用 ~/.android/debug.keystore —— 每台机器（包括 CI runner）
+     * 各生成一把，签名不一致，覆盖安装就会报「签名冲突」。
+     * 这里用仓库里固定的一份，本地和 CI 产出同一个签名，升级才能直接覆盖。
+     */
+    signingConfigs {
+        debug {
+            storeFile file('debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
     buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'

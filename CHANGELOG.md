@@ -9,6 +9,16 @@ APK 命名规则：`JustDoIt-debug_v<版本>.apk`（`npm run apk` 自动生成�
 
 ---
 
+## v1.10.5 — 2026-12-06
+
+**修复 · 升级包报「签名冲突」**
+- 本地构建用 `~/.android/debug.keystore`，而 CI runner 每次都会新生成一把，
+  两把 key 不同 → 覆盖安装报 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`
+- 把 debug 签名固定到仓库里的 `android/app/debug.keystore`，
+  本地和 CI 产出同一签名，升级可以直接覆盖
+
+> 说明：debug 密钥口令是公开的（android/androiddebugkey），仅适合自用分发。
+> 以后要上架或对外分发，应换成正式 release keystore + CI Secrets。
 ## v1.10.4 — 2026-12-06
 
 **修复 · 长休息后通知「延迟出现」或「响过又消失」**
