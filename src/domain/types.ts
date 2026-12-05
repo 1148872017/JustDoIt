@@ -93,6 +93,12 @@ export interface Settings {
   soundStyle: SoundStyle
   /** 提示音音量 0-100 */
   soundVolume: number
+  /** 语音播报：到点 / 休息结束 / 换动作时用 TTS 念出来 */
+  ttsOn: boolean
+  /** 播报语速 0.7–1.3，默认 1 */
+  ttsRate: number
+  /** 最后 3 秒用语音报数（三、二、一） */
+  ttsCountdown: boolean
   /**
    * 每日 / 每周的切换时刻（0–23 点整）。
    * 0 = 自然日（00:00 换天）；设成 6 表示凌晨 6 点前仍算前一天。
@@ -164,6 +170,9 @@ export const DEFAULT_SETTINGS: Settings = {
   soundOn: false,
   soundStyle: 'beep',
   soundVolume: 80,
+  ttsOn: true,
+  ttsRate: 1,
+  ttsCountdown: true,
   weekResetHour: 0,
   settingsVersion: 2,
   resetHourMigrated: true,

@@ -9,6 +9,7 @@ import { countExercises } from '../../import/raw'
 import { trainingWeekdayOf } from '../../domain/week'
 import { SOUND_STYLES, previewSound } from '../../platform/sound'
 import { diagnoseNotifications, sendTestNotification, openExactAlarmSetting } from '../../platform/notify'
+import { probeTts, speak, openTtsInstall } from '../../platform/tts'
 import { WEEKDAY_LABEL } from '../../domain/types'
 import { APP_VERSION_LABEL } from '../../version'
 import { parseBackup } from '../../data/transfer'
@@ -40,7 +41,19 @@ export function SettingsPage({
   const [section, setSection] = useState<'root' | 'training' | 'alert' | 'data' | 'about'>('root')
   const [diagOpen, setDiagOpen] = useState(false)
   const [diagText, setDiagText] = useState('检测中…')
+  const [tts, setTts] = useState<{ zh: boolean; detail: string } | null>(null)
   const s = data.settings
+
+  /* 进设置页就探一次中文引擎，播不出来时用户能立刻看到原因 */
+  useEffect(() => {
+    let alive = true
+    void probeTts().then((r) => {
+      if (alive) setTts({ zh: r.zh, detail: r.detail })
+    })
+    return () => {
+      alive = false
+    }
+  }, [])
   const [confirmRestore, setConfirmRestore] = useState<string | null>(null)
   const [confirmClear, setConfirmClear] = useState(false)
   const [pending, setPending] = useState<{ text: string; plans: number; sessions: number; exportedAt: string } | null>(null)
@@ -265,6 +278,71 @@ export function SettingsPage({
             onChange={(v) => void updateSettings({ soundVolume: v })}
           />
         </div>
+
+        <div className="setting-item">
+          <div>
+            <div className="label">语音播报</div>
+            <div className="desc">到点、休息结束、换动作时念出来，不用盯着屏幕</div>
+          </div>
+          <Toggle checked={s.ttsOn} onChange={(v) => void updateSettings({ ttsOn: v })} />
+        </div>
+
+        <div
+          className="setting-item"
+          style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8, opacity: s.ttsOn ? 1 : 0.45 }}
+        >
+          <div className="row">
+            <div>
+              <div className="label">播报语速</div>
+              <div className="desc">{tts ? tts.detail : '检测中…'}</div>
+            </div>
+            <button
+              className="pill"
+              style={{ flex: 'none' }}
+              onClick={async () => {
+                const r = await probeTts()
+                setTts({ zh: r.zh, detail: r.detail })
+                if (!r.zh) {
+                  showToast('系统语音引擎不支持中文，试试下面的「安装语音引擎」')
+                  return
+                }
+                const ok = await speak('深蹲，第 2 组，10 次。休息 60 秒', { rate: s.ttsRate })
+                if (!ok) {
+                  // 引擎声称支持中文，但语音包没下载 —— 只有试听能暴露出来
+                  setTts({ zh: false, detail: '引擎支持中文，但语音包没下载（试听失败）' })
+                  showToast('播报失败：语音包可能没下载，点下面的「安装语音引擎」')
+                }
+              }}
+            >
+              试听
+            </button>
+          </div>
+          <Slider
+            value={Math.round(s.ttsRate * 100)}
+            min={70}
+            max={130}
+            step={5}
+            suffix="%"
+            onChange={(v) => void updateSettings({ ttsRate: v / 100 })}
+          />
+          {tts && !tts.zh && (
+            <button className="link-inline" onClick={() => void openTtsInstall()}>
+              安装语音引擎
+            </button>
+          )}
+        </div>
+
+        <div className="setting-item" style={{ opacity: s.ttsOn ? 1 : 0.45 }}>
+          <div>
+            <div className="label">最后 3 秒报数</div>
+            <div className="desc">「三、二、一」，做平板支撑这类动作时不用抬头看</div>
+          </div>
+          <Toggle
+            checked={s.ttsCountdown}
+            onChange={(v) => void updateSettings({ ttsCountdown: v })}
+          />
+        </div>
+
         <div className="setting-item">
           <div>
             <div className="label">通知自检</div>

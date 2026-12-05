@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Session, Tag } from '../../domain/types'
 import { TAG_META } from '../../domain/types'
+import { announcementFor } from '../../domain/announce'
 import {
   adjustRest,
   begin,
@@ -39,6 +40,7 @@ import {
   scheduleStretchReminder,
   markBackground,
 } from '../../platform/notify'
+import { speak, stopTts } from '../../platform/tts'
 import { pushBackHandler } from '../../platform/backButton'
 
 const DONE_GUARD_MS = 300
@@ -76,6 +78,8 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   /** 记录上一次已经「嘟」过的秒数，避免同一秒重复响 */
   const tickSoundRef = useRef<{ key: string; sec: number }>({ key: '', sec: 99 })
   const prevPhase = useRef(state.phase)
+  /** 语音播报用的上一阶段；和提示音的 prevPhase 分开，互不干扰 */
+  const prevAnnouncePhase = useRef(state.phase)
   const savedRef = useRef<string>('')
   const gifRetriedRef = useRef(false)
 
@@ -228,6 +232,20 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     })
   }, [notifyPlan?.at, notifyPlan?.title, notifyPlan?.body])
 
+  /* 语音播报：只在阶段变化时说一句，内容由纯函数推导（domain/announce） */
+  useEffect(() => {
+    const prev = prevAnnouncePhase.current
+    prevAnnouncePhase.current = state.phase
+    if (!settings.ttsOn) return
+    const text = announcementFor(prev, state)
+    if (text) void speak(text, { rate: settings.ttsRate })
+    // 只在阶段真正变化时触发；setIndex/exIndex 变化一定伴随阶段变化
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.phase, settings.ttsOn, settings.ttsRate])
+
+  /* 离开训练页时闭嘴，别让上一页的话飘到别处 */
+  useEffect(() => () => void stopTts(), [])
+
   /* 切后台时补排一次，回前台时撤掉（前台有 App 内声音兜底） */
   useEffect(() => {
     const handle = (active: boolean) => {
@@ -285,7 +303,9 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
   /** 任何倒计时的最后 5 秒，每秒响一下（含 3-2-1 准备） */
   const maybeCountdownSound = (s: TrainState, t: number) => {
     const cfg = settingsRef.current
-    if (!cfg.soundOn) return
+    // 提示音和语音报数是两个独立开关：只开语音也得能报数
+    const wantVoice = cfg.ttsOn && cfg.ttsCountdown
+    if (!cfg.soundOn && !wantVoice) return
 
     let key = ''
     let remaining = 0
@@ -305,7 +325,11 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     if (tickSoundRef.current.key !== key) tickSoundRef.current = { key, sec: 99 }
     if (sec <= 5 && sec !== tickSoundRef.current.sec) {
       tickSoundRef.current.sec = sec
-      playTick(cfg.soundStyle)
+      if (cfg.soundOn) playTick(cfg.soundStyle)
+      // 语音报数只报最后 3 秒；准备倒计时只有 3 秒，报数会立刻打断刚念的动作名，跳过
+      if (sec <= 3 && wantVoice && s.phase !== 'SET_LEADIN') {
+        void speak(['一', '二', '三'][sec - 1] ?? String(sec), { rate: 1.15 })
+      }
     }
   }
 

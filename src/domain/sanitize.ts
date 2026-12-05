@@ -171,6 +171,9 @@ export function sanitizeSettings(raw: unknown): Settings {
       ? obj.soundStyle
       : DEFAULT_SETTINGS.soundStyle,
     soundVolume: clamp(Math.round(num(obj.soundVolume, 80)), 0, 100),
+    ttsOn: obj.ttsOn !== false,
+    ttsRate: clamp(num(obj.ttsRate, 1), 0.7, 1.3),
+    ttsCountdown: obj.ttsCountdown !== false,
     // 迁移：v1.1.x 的默认值是 6 点，把「日界」也带偏了。
     // 用独立标记保证只跑一次，不受 settingsVersion 是否已存在影响。
     weekResetHour: clamp(

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { parseScheme, parseRest, parseSubstitutes, parseWeekday, buildScheme, canUseForm } from '../scheme'
 import { forceGifLoop } from '../../platform/gifLoop'
+import { announcementFor } from '../announce'
 import { weekKeyOf, trainingWeekdayOf, nextResetAt, trainingDayKey } from '../week'
 import {
   begin,
@@ -672,5 +673,67 @@ describe('结构化方案生成与表单可用性', () => {
     ['力竭', false],
   ])('%s 能否用表单表示 → %s', (raw, expected) => {
     expect(canUseForm(raw as string)).toBe(expected)
+  })
+})
+
+describe('语音播报文案（阶段变化推导）', () => {
+  const mk = (sets = 3, metric: 'reps' | 'duration' = 'duration', value = 60) =>
+    createTrainState(makeSnapshot(sets, metric, value), {
+      weekKey: '2026-11-30',
+      transitionRestSec: 60,
+      vibrateOnTimeUp: false,
+      soundOn: false,
+      startedAt: 0,
+    })
+
+  it('进入某组时报「动作 + 第几组 + 量」', () => {
+    const s = mk()
+    expect(announcementFor('SET_READY', begin(s, 0))).toBe('平板支撑，第 1 组，60秒')
+  })
+
+  it('次数型用「次」，计时型用「秒」', () => {
+    const s = mk(3, 'reps', 10)
+    expect(announcementFor('SET_READY', begin(s, 0))).toBe('平板支撑，第 1 组，10次')
+  })
+
+  it('计时开始只报「开始」，不重复动作名', () => {
+    let s = begin(mk(), 0)
+    s = tick(s, 3000)
+    s = tick(s, 3600)
+    expect(s.phase).toBe('SET_TIMING')
+    expect(announcementFor('SET_LEADIN', s)).toBe('开始')
+  })
+
+  it('时间到 / 休息 / 休息结束', () => {
+    let s = begin(mk(3, 'duration', 5), 0)
+    s = tick(s, 3000)
+    s = tick(s, 3600)
+    s = tick(s, 9000)
+    expect(s.phase).toBe('SET_TIMEUP')
+    expect(announcementFor('SET_TIMING', s)).toBe('时间到')
+
+    const rested = completeSet(s, 9000)
+    expect(rested.phase).toBe('REST')
+    expect(announcementFor('SET_TIMEUP', rested)).toBe('休息 60 秒')
+
+    const alarm = tick(rested, 69000)
+    expect(alarm.phase).toBe('REST_ALARM')
+    expect(announcementFor('REST', alarm)).toBe('休息结束，准备平板支撑，第 2 组')
+  })
+
+  it('休息结束之后进入准备，不再重复报动作', () => {
+    let s = begin(mk(3, 'duration', 5), 0)
+    s = tick(s, 3000)
+    s = tick(s, 3600)
+    s = tick(s, 9000)
+    s = completeSet(s, 9000)
+    s = tick(s, 69000)
+    const next = begin(s, 70000)
+    expect(announcementFor('REST_ALARM', next)).toBeNull()
+  })
+
+  it('阶段没变就不说话', () => {
+    const s = mk()
+    expect(announcementFor('SET_READY', s)).toBeNull()
   })
 })
