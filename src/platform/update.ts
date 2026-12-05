@@ -75,37 +75,55 @@ async function fetchJson(url: string, ms = 8000): Promise<any | null> {
  * 返回 latest = null 表示已是最新；error 只在「两个来源都拿不到」时才有值。
  */
 export async function checkUpdate(current: string): Promise<{ latest: UpdateInfo | null; error?: string }> {
-  // 1) Releases（有 Release 时最准，还能直接给 APK 直链）
-  const rel = await fetchJson(API_LATEST)
+  /**
+   * 两个来源同时查，取版本更高的那条。
+   *
+   * 不能「Releases 查到了就不看 update.json」——那样只要存在一个旧 Release，
+   * update.json 里的新版本就永远读不到（之前的写法就有这个毛病）。
+   */
+  const [rel, js] = await Promise.all([
+    fetchJson(API_LATEST),
+    fetchJson(`${RAW_JSON}?t=${Date.now()}`),
+  ])
+
+  const candidates: UpdateInfo[] = []
+
   if (rel && rel.tag_name) {
-    const version = String(rel.tag_name).replace(/^v/i, '')
-    if (!isNewer(version, current)) return { latest: null }
     const asset = Array.isArray(rel.assets)
       ? rel.assets.find((a: any) => /\.apk$/i.test(a?.name || ''))
       : null
-    return {
-      latest: {
-        version,
-        url: asset?.browser_download_url || rel.html_url || `https://github.com/${REPO}/releases`,
-        notes: cleanNotes(rel.body),
-      },
-    }
+    candidates.push({
+      version: String(rel.tag_name).replace(/^v/i, ''),
+      // 有附件就用附件直链，没有就先借用 update.json 里的地址
+      url: asset?.browser_download_url || String(js?.url || ''),
+      notes: cleanNotes(rel.body ?? js?.notes),
+    })
   }
 
-  // 2) 兜底：仓库里的 update.json
-  const js = await fetchJson(`${RAW_JSON}?t=${Date.now()}`)
   if (js && js.version) {
-    if (!isNewer(String(js.version), current)) return { latest: null }
-    return {
-      latest: {
-        version: String(js.version).replace(/^v/i, ''),
-        url: String(js.url || `https://github.com/${REPO}/releases`),
-        notes: cleanNotes(js.notes),
-      },
-    }
+    candidates.push({
+      version: String(js.version).replace(/^v/i, ''),
+      url: String(js.url || ''),
+      notes: cleanNotes(js.notes),
+    })
   }
 
-  return { latest: null, error: '拿不到版本信息（检查网络，或仓库还不是公开状态）' }
+  if (!candidates.length) {
+    return { latest: null, error: '拿不到版本信息（检查网络，或仓库还不是公开状态）' }
+  }
+
+  // 版本高的排前面；同版本时保留先出现的（Release 那条，url 更可靠）
+  candidates.sort((a, b) => (isNewer(a.version, b.version) ? -1 : isNewer(b.version, a.version) ? 1 : 0))
+  const best = candidates[0]
+
+  if (!isNewer(best.version, current)) return { latest: null }
+
+  return {
+    latest: {
+      ...best,
+      url: best.url || (rel?.html_url as string) || `https://github.com/${REPO}/releases`,
+    },
+  }
 }
 
 /** 用系统浏览器打开下载页 —— WebView 里直接跳转会把这个 App 顶掉 */

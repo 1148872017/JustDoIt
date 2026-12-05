@@ -14,6 +14,8 @@ android/app/src/main/assets/capacitor.config.json
 
 # 构建产物
 *.apk
+# 但 releases/ 里的最新包要提交，供在线升级直链下载
+!releases/*.apk
 *.log
 
 # vite 转译配置文件时产生的临时文件（含本机绝对路径）
