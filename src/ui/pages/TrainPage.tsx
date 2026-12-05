@@ -36,6 +36,7 @@ import { playTick, playAlarm, primeAudio } from '../../platform/sound'
 import {
   scheduleCountdown,
   cancelCountdown,
+  cancelIfPending,
   ensureNotifyPermission,
   scheduleStretchReminder,
   pushTrace,
@@ -230,7 +231,9 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     if (!notifyPlan) {
       // 关键：只有在前台才撤。后台里 JS 只是被节流仍在跑，
       // 这时撤掉等于把刚要弹的通知自己取消——表现就是「有声无通知」。
-      if (appActiveRef.current) void cancelCountdown('plan-null')
+      // 同理：App 被冻结时，回到前台才轮到阶段切换，这里若是无条件撤，
+      // 会把冻结期间已经弹出来的那条删掉
+      if (appActiveRef.current) void cancelIfPending('plan-null')
       return
     }
     void scheduleCountdown(notifyPlan).then((r) => {
@@ -254,7 +257,17 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     const lead = notifyPlan.at - Date.now() - 1200
     if (lead <= 0) return
     const timer = window.setTimeout(() => {
-      if (appActiveRef.current) void cancelCountdown('pre-due')
+      if (!appActiveRef.current) return
+      /**
+       * 定时器在后台会被节流，可能晚于到点才执行。
+       * 这时通知已经投递了，再撤就是「响过一声又消失」，所以加一道到期判断。
+       */
+      const late = Date.now() - notifyPlan.at
+      if (late > -300) {
+        pushTrace('cancel', `id=1001 跳过（已到点 ${late}ms，保留通知）`)
+        return
+      }
+      void cancelCountdown('pre-due')
     }, lead)
     return () => window.clearTimeout(timer)
   }, [notifyPlan?.at, notifyPlan?.title, notifyPlan?.body])
@@ -281,7 +294,8 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
       appActiveRef.current = active
       pushTrace('appstate', active ? '回到前台' : '切到后台')
       if (active) {
-        void cancelCountdown()
+        // 已经弹出来的不要撤，否则用户一看手机就没了
+        void cancelIfPending('回前台')
       } else {
         if (notifyPlanRef.current) void scheduleCountdown(notifyPlanRef.current)
       }
@@ -310,8 +324,8 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     }
   }, [])
 
-  /* 退出训练时清掉待发通知 */
-  useEffect(() => () => void cancelCountdown(), [])
+  /* 退出训练时清掉待发通知（已投递的留着，别让用户回头看不到） */
+  useEffect(() => () => void cancelIfPending('离开训练页'), [])
   const total = totalSets(state)
   const done = doneSets(state)
   const skipped = skippedSets(state)

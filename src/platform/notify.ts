@@ -251,6 +251,29 @@ async function cancelById(id: number): Promise<void> {
 }
 
 /** 撤掉待发通知（回到前台、跳过、退出时调用） */
+/**
+ * 只撤销「还在队列里、尚未投递」的通知。
+ *
+ * 回前台时如果无条件 cancel，会把已经弹出来的那条从通知栏删掉 ——
+ * 表现就是「听到铃声，拿起手机一看，通知没了」。
+ */
+export async function cancelIfPending(why = ''): Promise<void> {
+  if (!isNative()) return
+  try {
+    const { LN } = await getLN()
+    const pending = await LN.getPending()
+    const still = pending.notifications.some((n: any) => n.id === NOTIFY_ID)
+    if (!still) {
+      pushTrace('cancel', `id=${NOTIFY_ID} 跳过（已投递，留在通知栏） ${why}`)
+      return
+    }
+    await LN.cancel({ notifications: [{ id: NOTIFY_ID }] })
+    pushTrace('cancel', `id=${NOTIFY_ID} ${why}`)
+  } catch {
+    /* noop */
+  }
+}
+
 export async function cancelCountdown(why = ''): Promise<void> {
   pushTrace('cancel', `id=${NOTIFY_ID} ${why}`)
   await cancelById(NOTIFY_ID)
