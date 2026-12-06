@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { parseScheme, parseRest, parseSubstitutes, parseWeekday, buildScheme, canUseForm } from '../scheme'
 import { forceGifLoop } from '../../platform/gifLoop'
-import { announcementFor } from '../announce'
+import { announcementFor, speechCues } from '../announce'
 import { isNewer } from '../../platform/update'
 import { weekKeyOf, trainingWeekdayOf, nextResetAt, trainingDayKey } from '../week'
 import {
@@ -749,5 +749,50 @@ describe('版本比较（在线升级）', () => {
     ['1.9.3', '1.9.2', true],
   ])('%s 比 %s 新？%s', (a, b, expected) => {
     expect(isNewer(a as string, b as string)).toBe(expected)
+  })
+})
+
+describe('语音播报：换动作时念要领', () => {
+  it('把多行要领压成一句', () => {
+    expect(speechCues('· 收紧核心\n· 膝盖不超过脚尖\n- 下蹲到大腿平行')).toBe(
+      '收紧核心。膝盖不超过脚尖。下蹲到大腿平行',
+    )
+    expect(speechCues('')).toBe('')
+    expect(speechCues('   \n  ')).toBe('')
+  })
+
+  it('只有训练动作才念要领', () => {
+    const ex = {
+      name: '深蹲',
+      tag: '训练' as const,
+      cues: '收紧核心\n膝盖不超过脚尖',
+    }
+    const state = {
+      phase: 'TRANSITION_REST' as const,
+      exercises: [ex],
+      exIndex: 0,
+      setIndex: 0,
+      restTotalMs: 30000,
+    } as any
+    expect(announcementFor('SET_TIMEUP', state)).toBe(
+      '休息 30 秒，下一个：深蹲。要领：收紧核心。膝盖不超过脚尖',
+    )
+
+    // 拉伸动作不念要领
+    const stretch = { ...ex, name: '胸部拉伸', tag: '拉伸' as const }
+    const s2 = { ...state, exercises: [stretch] } as any
+    expect(announcementFor('SET_TIMEUP', s2)).toBe('休息 30 秒，下一个：胸部拉伸')
+  })
+
+  it('要领为空时只报名字', () => {
+    const ex = { name: '深蹲', tag: '训练' as const, cues: '' }
+    const state = {
+      phase: 'TRANSITION_REST' as const,
+      exercises: [ex],
+      exIndex: 0,
+      setIndex: 0,
+      restTotalMs: 60000,
+    } as any
+    expect(announcementFor('SET_TIMEUP', state)).toBe('休息 60 秒，下一个：深蹲')
   })
 })
