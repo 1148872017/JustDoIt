@@ -15,7 +15,7 @@ import { PlansPage } from './ui/pages/PlansPage'
 import { HistoryPage } from './ui/pages/HistoryPage'
 import { TrainPage } from './ui/pages/TrainPage'
 import { Toast, Modal } from './ui/components'
-import { setRootBackHandler, initHardwareBack } from './platform/backButton'
+import { setRootBackHandler, initHardwareBack, setExitHintHandler } from './platform/backButton'
 
 type Tab = 'today' | 'week' | 'history' | 'settings'
 type Route =
@@ -111,10 +111,19 @@ export default function App() {
   useEffect(() => {
     if (stack.length <= 1) return
     return setRootBackHandler(() => {
-      setStack((s) => (s.length > 1 ? s.slice(0, -1) : s))
-      return true
+      if (stack.length > 1) {
+        setStack((s) => s.slice(0, -1))
+        return true
+      }
+      // 已在根页面：返回 false，交给「两次返回退出」的逻辑处理
+      return false
     })
   }, [stack.length])
+
+  /* 根页面第一次返回时的提示（第二次会直接退出并杀进程） */
+  useEffect(() => {
+    return setExitHintHandler(() => showToast('再返回一次退出应用'))
+  }, [showToast])
 
   if (!ready) {
     return (

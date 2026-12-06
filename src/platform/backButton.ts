@@ -45,6 +45,26 @@ export function dispatchBack(): boolean {
   return false
 }
 
+/* ---------------- 根页面：两次返回退出 ---------------- */
+/** 第一次返回时的提示（由 App 注册，用 toast 展示） */
+let exitHint: (() => void) | null = null
+/** 上一次「没被任何页面接住」的返回时间 */
+let lastBackAt = 0
+/** 两次返回的间隔上限 */
+const EXIT_WINDOW_MS = 2500
+
+export function setExitHintHandler(fn: (() => void) | null): () => void {
+  exitHint = fn
+  return () => {
+    if (exitHint === fn) exitHint = null
+  }
+}
+
+/** 供测试用 */
+export function resetExitState(): void {
+  lastBackAt = 0
+}
+
 function isNative(): boolean {
   const cap = (window as any).Capacitor
   return !!(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform())
@@ -58,12 +78,26 @@ export async function initHardwareBack(): Promise<void> {
   try {
     const { App } = await import('@capacitor/app')
     await App.addListener('backButton', async () => {
-      if (dispatchBack()) return
-      try {
-        await App.minimizeApp()
-      } catch {
-        /* 老版本没有 minimizeApp，忽略 */
+      // 页面/弹窗/路由接住了，就不算「想退出」
+      if (dispatchBack()) {
+        lastBackAt = 0
+        return
       }
+
+      /**
+       * 已经在根页面：第一次提示，第二次真退出。
+       * 之前是 minimizeApp（回桌面但进程还活着），
+       * 而本 App 在电池白名单里，后台会一直占内存。
+       */
+      const now = Date.now()
+      if (now - lastBackAt < EXIT_WINDOW_MS) {
+        lastBackAt = 0
+        const { exitAppCompletely } = await import('./appExit')
+        await exitAppCompletely()
+        return
+      }
+      lastBackAt = now
+      exitHint?.()
     })
   } catch {
     /* 插件不可用时静默降级 */
