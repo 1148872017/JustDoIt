@@ -21,6 +21,7 @@ public class MainActivity extends BridgeActivity {
         // 自定义插件要在 super.onCreate 之前注册
         registerPlugin(CountdownNotifyPlugin.class);
         registerPlugin(AppControlPlugin.class);
+        registerPlugin(LoudTtsPlugin.class);
         super.onCreate(savedInstanceState);
         setupCountdownChannel();
     }

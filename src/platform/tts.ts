@@ -10,6 +10,8 @@
  * "TextToSpeech.then() is not implemented"。必须用对象包一层。
  */
 
+import { playBuffer, audioContext } from './sound'
+
 let lastText = ''
 let lastAt = 0
 /** 缓存探测结果，避免每次播报都查一遍引擎 */
@@ -155,6 +157,56 @@ export async function speak(
      * 训练中一律静默，只有「试听」会把失败暴露给用户。
      */
     return false
+  }
+}
+
+/* ---------------- 大音量播报 ---------------- */
+
+/**
+ * 系统 TTS 的播放音量上限是 1.0，而提示音是数字放大 2 倍的，
+ * 所以直接播报永远比提示音小一截。
+ *
+ * 这里改成：原生合成成 WAV → WebAudio 解码 → 走提示音同一条增益链播放。
+ * 这样响度才真的「看齐」。合成失败时自动退回系统 TTS（小声一点，但能听见）。
+ */
+const loudCache = new Map<string, AudioBuffer>()
+
+function base64ToBuffer(b64: string): ArrayBuffer {
+  const bin = atob(b64)
+  const bytes = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+  return bytes.buffer
+}
+
+export async function speakLoud(
+  text: string,
+  opts: { rate?: number; voice?: string } = {},
+): Promise<boolean> {
+  const clean = text.trim()
+  if (!clean) return false
+  if (!isNative()) return speak(clean, opts)
+
+  const key = `${clean}|${(opts.rate ?? 1).toFixed(2)}|${opts.voice ?? ''}`
+  const hit = loudCache.get(key)
+  if (hit && playBuffer(hit)) return true
+
+  try {
+    const { registerPlugin } = await import('@capacitor/core')
+    const P = registerPlugin<any>('LoudTts')
+    const { base64 } = await P.synthesize({
+      text: clean,
+      rate: opts.rate ?? 1,
+      voice: opts.voice ?? '',
+    })
+    const ac = audioContext()
+    if (!ac || !base64) throw new Error('no audio context')
+    const audio = await ac.decodeAudioData(base64ToBuffer(base64))
+    if (loudCache.size > 40) loudCache.clear()
+    loudCache.set(key, audio)
+    return playBuffer(audio)
+  } catch {
+    // 合成失败（引擎不支持写文件 / 网络音色等）→ 退回系统 TTS
+    return speak(clean, opts)
   }
 }
 

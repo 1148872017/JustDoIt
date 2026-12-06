@@ -55,6 +55,29 @@ function getCtx(): AudioContext | null {
   }
 }
 
+/**
+ * 用提示音同一条增益链播放一段音频。
+ * 语音播报走这里，才能和提示音响度一致（提示音是 2 倍推力 + 限幅）。
+ */
+export function playBuffer(buffer: AudioBuffer): boolean {
+  const ac = getCtx()
+  if (!ac || !master) return false
+  try {
+    const src = ac.createBufferSource()
+    src.buffer = buffer
+    src.connect(master)
+    src.start()
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** 供语音模块解码用 */
+export function audioContext(): AudioContext | null {
+  return getCtx()
+}
+
 /** 移动端要求首次发声必须在用户手势里，训练页点「开始」时调一下 */
 export function primeAudio(): void {
   getCtx()

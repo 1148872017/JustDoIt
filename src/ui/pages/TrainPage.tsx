@@ -43,7 +43,7 @@ import {
   postCountdownNow,
   isCountdownPending,
 } from '../../platform/notify'
-import { speak, stopTts } from '../../platform/tts'
+import { speak, speakLoud, stopTts } from '../../platform/tts'
 import { pushBackHandler } from '../../platform/backButton'
 
 const DONE_GUARD_MS = 300
@@ -316,7 +316,10 @@ export function TrainPage({ session, onExit }: { session: Session; onExit: (fini
     prevAnnouncePhase.current = state.phase
     if (!settings.ttsOn) return
     const text = announcementFor(prev, state)
-    if (text) void speak(text, { rate: settings.ttsRate, voice: settings.ttsVoice || undefined })
+    if (text) {
+      // 播报走大音量通道（合成成文件后用 WebAudio 播，和提示音同增益）
+      void speakLoud(text, { rate: settings.ttsRate, voice: settings.ttsVoice || undefined })
+    }
     // 只在阶段真正变化时触发；setIndex/exIndex 变化一定伴随阶段变化
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.phase, settings.ttsOn, settings.ttsRate])
