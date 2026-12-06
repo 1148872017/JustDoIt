@@ -11,7 +11,7 @@
  */
 
 /** 改成你自己的仓库；换仓库只改这一行 */
-export const REPO = '1148872017/JustDoIt'
+export const REPO = 'CestBonLemonTea/JustDoIt'
 
 const API_LATEST = `https://api.github.com/repos/${REPO}/releases/latest`
 const RAW_JSON = `https://raw.githubusercontent.com/${REPO}/main/update.json`

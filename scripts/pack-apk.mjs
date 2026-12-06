@@ -29,7 +29,7 @@ console.log(`✓ JustDoIt-debug_v${version}.apk  (${mb} MB)`)
  * 这里只做兜底：指向 releases 页面，附件没传上去时用户也能手动挑包。
  */
 const updatePath = path.join(ROOT, 'update.json')
-const releaseUrl = 'https://github.com/1148872017/JustDoIt/releases/latest'
+const releaseUrl = 'https://github.com/CestBonLemonTea/JustDoIt/releases/latest'
 const prev = fs.existsSync(updatePath) ? JSON.parse(fs.readFileSync(updatePath, 'utf8')) : null
 fs.writeFileSync(
   updatePath,
